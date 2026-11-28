@@ -1,0 +1,143 @@
+import random
+
+import pytest
+
+from addressing.numbering import (
+    LEFT,
+    RIGHT,
+    Assignment,
+    Located,
+    NumberingError,
+    assign_infill,
+    assign_numbers,
+    locate,
+)
+
+
+def labels(assignments):
+    return {a.property_id: a.label for a in assignments}
+
+
+def test_first_properties_get_one_and_two():
+    out = assign_numbers([Located("a", 5, LEFT), Located("b", 6, RIGHT)])
+    assert labels(out) == {"a": "1", "b": "2"}
+
+
+def test_sides_use_odd_and_even():
+    props = [Located(f"L{i}", 10 * i, LEFT) for i in range(5)]
+    props += [Located(f"R{i}", 10 * i + 1, RIGHT) for i in range(5)]
+    out = assign_numbers(props)
+    for a in out:
+        assert a.number % 2 == (1 if a.side == LEFT else 0)
+
+
+def test_architecture_example_left_one_right_six_gives_five():
+    # Left has reached 1 and right has reached 6; the next left property gets 5, not 3.
+    props = [
+        Located("L1", 0, LEFT),
+        Located("R1", 10, RIGHT),
+        Located("R2", 20, RIGHT),
+        Located("R3", 30, RIGHT),
+        Located("L2", 40, LEFT),
+    ]
+    assert labels(assign_numbers(props)) == {"L1": "1", "R1": "2", "R2": "4", "R3": "6", "L2": "5"}
+
+
+def test_numbers_rise_with_distance_on_each_side_and_are_unique():
+    rng = random.Random(7)
+    props = [
+        Located(f"p{i}", rng.uniform(0, 2000), rng.choice([LEFT, RIGHT])) for i in range(500)
+    ]
+    out = assign_numbers(props)
+    assert len({a.number for a in out}) == len(out)
+    for side in (LEFT, RIGHT):
+        on_side = sorted((a for a in out if a.side == side), key=lambda a: a.chainage_m)
+        numbers = [a.number for a in on_side]
+        assert numbers == sorted(numbers)
+
+
+def test_facing_properties_have_neighbouring_numbers():
+    # A fully built street with one property every 20 m on both sides.
+    props = []
+    for i in range(50):
+        props.append(Located(f"L{i}", 20 * i, LEFT))
+        props.append(Located(f"R{i}", 20 * i + 0.5, RIGHT))
+    out = {a.property_id: a.number for a in assign_numbers(props)}
+    for i in range(50):
+        assert abs(out[f"L{i}"] - out[f"R{i}"]) == 1
+
+
+def test_one_sided_street_does_not_drift_from_the_other_side():
+    # Ten properties on the right, then one on the left at the far end.
+    props = [Located(f"R{i}", 10 * i, RIGHT) for i in range(10)]
+    props.append(Located("L", 95, LEFT))
+    out = {a.property_id: a.number for a in assign_numbers(props)}
+    assert out["R9"] == 20
+    assert out["L"] == 19
+
+
+def test_result_does_not_depend_on_input_order():
+    rng = random.Random(3)
+    props = [Located(f"p{i}", rng.uniform(0, 500), rng.choice([LEFT, RIGHT])) for i in range(80)]
+    shuffled = props[:]
+    rng.shuffle(shuffled)
+    assert labels(assign_numbers(props)) == labels(assign_numbers(shuffled))
+
+
+def test_duplicate_property_is_rejected():
+    with pytest.raises(NumberingError):
+        assign_numbers([Located("a", 1, LEFT), Located("a", 2, LEFT)])
+
+
+def test_infill_takes_suffix_from_lower_neighbour_and_changes_nothing():
+    existing = assign_numbers([Located("a", 0, LEFT), Located("b", 50, LEFT), Located("c", 100, LEFT)])
+    before = labels(existing)
+    first = assign_infill(existing, Located("n1", 60, LEFT))
+    assert first.label == "3A"
+    second = assign_infill(existing + [first], Located("n2", 70, LEFT))
+    assert second.label == "3B"
+    assert labels(existing) == before
+
+
+def test_infill_before_the_first_property_needs_an_administrator():
+    existing = assign_numbers([Located("a", 30, LEFT)])
+    with pytest.raises(NumberingError):
+        assign_infill(existing, Located("n", 5, LEFT))
+
+
+def test_infill_uses_only_the_same_side():
+    existing = assign_numbers([Located("a", 0, LEFT), Located("b", 10, RIGHT)])
+    out = assign_infill(existing, Located("n", 20, RIGHT))
+    assert out.label == "2A"
+
+
+def test_locate_straight_street():
+    line = [(0.0, 0.0), (100.0, 0.0)]  # heading east
+    north = locate("n", (40.0, 12.0), line)
+    south = locate("s", (40.0, -12.0), line)
+    assert north.side == LEFT and south.side == RIGHT
+    assert north.chainage_m == pytest.approx(40.0)
+    assert north.offset_m == pytest.approx(12.0)
+
+
+def test_locate_follows_a_bend():
+    line = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]  # east, then north
+    p = locate("p", (90.0, 50.0), line)  # west of the northbound leg
+    assert p.side == LEFT
+    assert p.chainage_m == pytest.approx(150.0)
+
+
+def test_locate_on_the_centre_line_is_an_error():
+    with pytest.raises(NumberingError):
+        locate("p", (50.0, 0.0), [(0.0, 0.0), (100.0, 0.0)])
+
+
+def test_locate_then_number_end_to_end():
+    line = [(0.0, 0.0), (200.0, 0.0)]
+    points = {"a": (10, 8), "b": (12, -8), "c": (60, 9), "d": (150, -7)}
+    located = [locate(pid, pt, line) for pid, pt in points.items()]
+    assert labels(assign_numbers(located)) == {"a": "1", "b": "2", "c": "3", "d": "4"}
+
+
+def test_assignment_label():
+    assert Assignment("x", 5, "A").label == "5A"
