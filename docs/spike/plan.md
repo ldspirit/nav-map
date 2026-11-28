@@ -65,6 +65,7 @@ Ligdicash, CinetPay and pawaPay, compared on the same grid.
 | Transaction fees | Provider's published or quoted fees, with the date |
 | Payment confirmation | Server callback tested in the sandbox; behaviour on timeouts and duplicates |
 | Refunds | Documentation, then a sandbox refund |
+| Other wallets in Burkina Faso | Whether Wave and Coris Money can be collected, through the same provider or another. The central bank's list of electronic money services for Burkina Faso includes Orange Money, Moov Money, Coris Money, Wave and Wizall |
 | Recurring payments | Whether any automatic renewal exists for mobile money; otherwise the reminder and payment-request flow |
 | International card payments | Whether cards are accepted, in which currencies, and with which fees |
 | Onboarding | Documents required, time to a live account, settlement currency and delay |

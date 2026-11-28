@@ -15,7 +15,7 @@ Do not build the product on a CoMaps fork. Keep it as a reference and as the fal
 ## Reasons (from documentation and source layout, not from a build)
 
 - About two thirds of the codebase is C++; accounts, subscriptions, activation states and P-number resolution would have to be added inside that core and two native interfaces.
-- CoMaps uses its own map file format. Its self-hosting guide says a self-hosted server so far has to serve the same files CoMaps provides, so carrying generated streets would mean running and modifying the map generator.
+- CoMaps uses its own map file format. Its map generator is in the repository and can run on a custom OpenStreetMap-format extract. The obstacles are that the app's list of regions is still hard-coded, that a self-hosted server so far serves the official files, and that generated streets would have to be written into the generator's input and shipped inside map files every user downloads whole. (Corrected on 2026-11-28 after the source review; the earlier text said the generator would have to be modified.)
 - It has no web app, and the web app is required for accounts and for payers outside Africa.
 - Address records packed into distributed map files would conflict with the ban on P-number enumeration.
 
