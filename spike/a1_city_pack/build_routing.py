@@ -71,20 +71,23 @@ def time_routes(config_path: Path, bbox: tuple[float, float, float, float],
                 "lat": rng.uniform(min_lat + pad_lat, max_lat - pad_lat)}
 
     times_ms, lengths_km, failures = [], [], 0
+    reasons: dict[str, int] = {}
     for _ in range(count):
         request = {"locations": [point(), point()], "costing": costing,
                    "units": "kilometers", "directions_options": {"language": "fr-FR"}}
         started = time.perf_counter()
         try:
             result = actor.route(request)
-        except Exception:  # no route, or a point too far from any road
+        except Exception as error:  # no route, or a point too far from any road
             failures += 1
+            reason = str(error)[:160]
+            reasons[reason] = reasons.get(reason, 0) + 1
             continue
         times_ms.append((time.perf_counter() - started) * 1000)
         lengths_km.append(result["trip"]["summary"]["length"])
 
     report = {"costing": costing, "requested": count, "succeeded": len(times_ms),
-              "failed": failures}
+              "failed": failures, "failure_reasons": reasons}
     if times_ms:
         ordered = sorted(times_ms)
         report.update({
@@ -120,6 +123,7 @@ def main() -> None:
         "tile_tar_bytes": tile_tar.stat().st_size,
         "routes": [
             time_routes(config_path, bbox, args.routes, args.seed, "auto"),
+            time_routes(config_path, bbox, args.routes, args.seed, "motorcycle"),
             time_routes(config_path, bbox, args.routes, args.seed, "motor_scooter"),
             time_routes(config_path, bbox, args.routes, args.seed, "pedestrian"),
         ],
@@ -142,6 +146,13 @@ def main() -> None:
                   f"{r['p95_ms']} ms | {r['median_route_km']} km | {r['longest_route_km']} km |")
         else:
             print(f"| {r['costing']} | 0 / {r['requested']} | - | - | - | - |")
+    failures = [(r["costing"], reason, n) for r in report["routes"]
+                for reason, n in r["failure_reasons"].items()]
+    if failures:
+        print("\n| Costing | Failures | Reason reported by Valhalla |")
+        print("| --- | --- | --- |")
+        for costing, reason, n in failures:
+            print(f"| {costing} | {n} | {reason} |")
 
 
 if __name__ == "__main__":
