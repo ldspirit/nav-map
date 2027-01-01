@@ -85,7 +85,7 @@ A street on which OpenStreetMap has house numbers is not numbered. Each one open
 
 ## Conditions and consequences
 
-- A task is opened once for each subject. Milestone 10 gives administrators a screen for them.
+- A task is opened once for each kind and subject, and a closed one stays closed. The exception is `street_road_changed`: a road can change again, which opens the task again with the earlier decision in it. Milestone 10 gives administrators a screen for them.
 - **Streets that the district's edge cuts** are numbered from the first property inside the district. When the neighbouring area is numbered later, properties before that one may find no free number and open tasks. Whole streets, not boxes, must be numbered before permanent use. This is in the backlog.
 - Two districts less than 4 km apart are refused, because each run would see another part of the same road.
 - "Boucle" is the chosen French word for a crescent. "Croissant" is the literal one, but it is not used for streets in French. The project owner can change it until the first permanent number.

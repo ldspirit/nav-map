@@ -40,7 +40,7 @@ The schemas separate places from people. No table in `place` refers to a person,
 | `property` | Location, entrance, confidence | Permanent. `merged_into` records a merge. Merge, split and correction are functions that write the audit event |
 | `footprint` | Building outline | Several per property, or none yet (ADR 0010). Moves to another property only through a merge or split |
 | `address_number` | Number, suffix, side, distance along the street | One property per street, number and suffix, for ever. Odd on the left and even on the right, except for government numbers. The distance is below zero where a road has grown before its start (ADR 0013) |
-| `review_task` | A case that the addressing rules leave to an administrator | Opened once per kind and subject. Closing it needs a decision |
+| `review_task` | A case that the addressing rules leave to an administrator | One per kind and subject. Closing it needs a decision |
 | `public_house_number` (view) | Numbers of properties with an active address or one in its grace period | The only source for anything public. A reserved number is not in it |
 | `unit` | Designator, residential or commercial, state | Both kinds can exist in one property |
 | `p_number` | Every P-number issued at a property, and its state | Never issued twice at a property, and never given to a second person. Residential units only |

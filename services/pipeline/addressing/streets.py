@@ -253,9 +253,7 @@ def _join(members: Sequence[Chain]) -> StreetLine:
         line = LineString(backbone)
         for chain in list(rest):
             piece = LineString(chain.line)
-            along = sorted((line.project(ShapelyPoint(chain.line[0])), 0)), \
-                sorted((line.project(ShapelyPoint(chain.line[-1])), 0))
-            a, b = along[0][1], along[1][1]
+            a, b = line.project(ShapelyPoint(chain.line[0])), line.project(ShapelyPoint(chain.line[-1]))
             for at_end in (False, True):
                 edge = line.length if at_end else 0.0
                 beyond = [abs(p - edge) < 1e-6 for p in (a, b)]

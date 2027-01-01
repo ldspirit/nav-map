@@ -108,11 +108,17 @@ class Run:
 
     def task(self, kind: str, subject: str, at: tuple[float, float], details: dict,
              street: uuid.UUID | None = None, prop: uuid.UUID | None = None) -> None:
+        """Opens a task, once for each subject. Only a road can change again after its task was
+        closed: then the task is opened again, and keeps what was decided before."""
         lon, lat = self.to_lonlat(*at)
         opened = self.db.execute(
             "insert into place.review_task (kind, country, subject, street_id, property_id, location, details)"
             " values (%s, %s, %s, %s, %s, st_setsrid(st_makepoint(%s, %s), 4326), %s)"
-            " on conflict on constraint review_task_once do nothing returning id",
+            " on conflict on constraint review_task_once do update set status = 'open', decision = null, decided_at = null,"
+            " details = review_task.details || excluded.details"
+            "   || jsonb_strip_nulls(jsonb_build_object('earlier_decision', review_task.decision))"
+            " where excluded.kind = 'street_road_changed' and not review_task.details @> excluded.details"
+            " returning id",
             (kind, self.area.country, subject, street, prop, lon, lat, json.dumps(details))).fetchone()
         if opened:
             self.summary.tasks[kind] = self.summary.tasks.get(kind, 0) + 1
@@ -215,7 +221,7 @@ class Run:
             shared = Counter(of_way[way] for way in ways if way in of_way)
             if not shared:
                 x, y = self.to_metres(lon, lat)
-                self.task("street_without_road", f"street:{street_id}", (x, y), {"ways_lost": len(ways)}, street_id)
+                self.task("street_without_road", f"street:{street_id}", (x, y), {"ways_lost": list(ways)}, street_id)
                 continue
             index, count = min(shared.items(), key=lambda item: (-item[1], lines[item[0]].all_ways))
             claims.append((-count, str(street_id), street_id, index, source, direction, (lon, lat), ways))
@@ -229,17 +235,17 @@ class Run:
                 continue
             self.stored[index] = (street_id, start_at(line, start, direction))
             self.summary.streets_found_again += 1
-            now = line.all_ways
+            now, changed = line.all_ways, {}
             if now != list(ways):
                 self.db.execute("update place.street set osm_way_ids = %s where id = %s", (now, street_id))
-                lost = len(set(ways) - set(now))
-                if lost:
-                    self.task("street_road_changed", f"street:{street_id}", start,
-                              {"ways_lost": lost, "ways_new": len(set(now) - set(ways))}, street_id)
+                if lost := sorted(set(ways) - set(now)):
+                    changed = {"ways_lost": lost, "ways_new": sorted(set(now) - set(ways))}
+            if source == "openstreetmap" and not line.name:
+                changed["name_lost"] = True
+            if changed:
+                self.task("street_road_changed", f"street:{street_id}", start, changed, street_id)
             if source == "generated" and line.name:
                 self.task("street_named_in_openstreetmap", f"street:{street_id}", start, {}, street_id)
-            if source == "openstreetmap" and not line.name:
-                self.task("street_road_changed", f"street:{street_id}", start, {"name_lost": True}, street_id)
         for index, line in enumerate(lines):
             if index not in self.stored:
                 orient(line)  # a street that is not stored yet gets its start and direction here

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import pytest
 
+from addressing import job
 from addressing.area import AddressingError, District
+from addressing.naming import NamingError
 from m04_tools import ADMIN, Town, bounds, fresh_databases
 
 pytestmark = pytest.mark.acceptance
@@ -219,6 +221,65 @@ def test_T6_T7_roads_that_change_or_disappear(town):
     assert summary.tasks == {"street_without_road": 2, "number_before_first": 1}
     assert summary.streets_new == 0  # nobody new lives on the redrawn street A, so it gets no second name
     assert town.run().tasks == {}
+
+
+def test_T7_every_change_of_a_road_reaches_an_administrator(town):
+    town.run()
+    stored = town.stored()
+    street = {tuple(ways): street_id for street_id, ways in town.sql("select id, osm_way_ids from place.street")}
+    b, d, e, f = street[(2,)], street[(5,)], street[(6,)], street[(7,)]
+
+    def task(kind: str, of) -> list[tuple]:
+        return town.sql("select details, status, decision from place.review_task where kind = %s and street_id = %s", kind, of)
+
+    def close(of, decision: str) -> None:
+        town.sql("update place.review_task set status = 'done', decision = %s, decided_at = now() where street_id = %s",
+                 decision, of, role="platformApp")
+
+    def run(roads: dict) -> dict:
+        town.roads(roads, WALLS, ADDRESSES)
+        tasks = town.run().tasks
+        assert town.run().tasks == {}  # the same extract again opens nothing
+        assert town.stored() == stored  # no name, start, direction or number ever changes
+        return tasks
+
+    # Street B gets a name in OpenStreetMap, D loses its name, and E is drawn as two roads.
+    roads = ROADS | {2: ROADS[2] | {"name": "Rue des Écoles"}, 5: {"line": ROADS[5]["line"], "kind": "trunk"},
+                     6: {"line": [(500, -400), (1000, -400)]}, 61: {"line": [(0, -400), (500, -400)]}}
+    assert run(roads) == {"street_named_in_openstreetmap": 1, "street_road_changed": 1}
+    assert task("street_named_in_openstreetmap", b) == [({}, "open", None)]
+    assert task("street_road_changed", d) == [({"name_lost": True}, "open", None)]
+    close(d, "the sign is still there")
+    # One road of E is replaced, and after an administrator looked at it, replaced again.
+    roads[62] = roads.pop(61)
+    assert run(roads) == {"street_road_changed": 1}
+    assert task("street_road_changed", e) == [({"ways_lost": [61], "ways_new": [62]}, "open", None)]
+    close(e, "only drawn again")
+    roads[63] = roads.pop(62)
+    assert run(roads) == {"street_road_changed": 1}
+    assert task("street_road_changed", e) == [
+        ({"ways_lost": [62], "ways_new": [63], "earlier_decision": "only drawn again"}, "open", None)]
+    assert task("street_road_changed", d) == [({"name_lost": True}, "done", "the sign is still there")]
+    # A new road with one name makes E and F a single street. E has more of it, so F loses its road.
+    roads[72] = {"line": [(-300, -400), (0, -400)]}
+    roads |= {way: {"line": roads.get(way, {}).get("line"), "name": "Rue Longue"} for way in (6, 63, 72, 7)}
+    assert run(roads) == {"street_named_in_openstreetmap": 1, "street_road_changed": 1}
+    assert task("street_road_changed", f) == [({"road_taken_by_another_street": True}, "open", None)]
+    assert len(task("street_named_in_openstreetmap", e)) == 1
+    assert {h: town.number(h) for h in FIRST} == FIRST
+
+
+def test_T7_a_street_without_a_free_name_waits_for_an_administrator(town, monkeypatch):
+    def none_left(*_):
+        raise NamingError("every name is in use")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(job, "next_name", none_left)
+        summary = town.run()
+    assert summary.tasks == {"street_has_existing_numbers": 1, "no_name_left": 5}
+    assert town.numbers() == {"d_east": "1"}  # the street that has a name in OpenStreetMap
+    town.run()
+    assert town.numbers() == FIRST  # nothing was lost by waiting
 
 
 def test_T2_merge_split_and_correction_keep_activated_addresses(town):

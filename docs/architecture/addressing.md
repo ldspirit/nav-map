@@ -42,6 +42,8 @@ Google Open Buildings, version 3, taken under CC BY 4.0. The area file names the
 
 The three values in the middle are measured, not chosen: the share of such groups that were exactly one real compound in the sample of walled compounds ([data quality](../spike/data-quality.md)). A road or a wall between two buildings always separates them.
 
+A building that is loaded later joins a stored property when it is less than 1 m from it with no road or wall between. Otherwise it forms a new candidate. Stored properties are never grouped again.
+
 A group is a **candidate**. It is not a parcel, and nothing in the product may say so until people have checked samples (roadmap, M4 T10).
 
 ## What the database enforces

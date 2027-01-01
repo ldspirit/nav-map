@@ -11,8 +11,8 @@ create index street_ways on place.street using gin (osm_way_ids);
 -- start, so its distance along the street is below zero (ADR 0013).
 alter table place.address_number drop constraint address_number_distance_m_check;
 
--- Work that the automatic rules leave to an administrator (ADR 0013). A task is opened
--- once: the subject says what it is about.
+-- Work that the automatic rules leave to an administrator (ADR 0013). There is one task for
+-- each kind and subject. A street whose road changes again gets its task opened again.
 create table place.review_task (
   id uuid primary key default gen_random_uuid(),
   kind text not null check (kind in ('number_before_first', 'suffixes_used_up', 'numbering_problem',
