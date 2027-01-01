@@ -26,16 +26,20 @@ This repository is the only repository for the new build. No code is reused from
 
 ## Working on it
 
-Needs Linux, `uv` and, for the database tests, PostgreSQL with PostGIS. Everything else is installed inside the project.
+Needs Linux and `uv`. Everything else is installed inside the project.
 
 ```bash
 scripts/setup.sh          # install the pinned packages into .venv and node_modules
+scripts/get-test-database.sh   # PostgreSQL with PostGIS for the database tests, 355 MB
+
 scripts/accept.sh M1      # run the tests of milestone 1
 scripts/accept.sh M1 T3   # run one acceptance test
 scripts/accept.sh M2      # milestone 2; the first run downloads 81 MB of map data
+
+scripts/with-test-database.sh scripts/accept.sh M2   # the same, with a throwaway database
 ```
 
-The database tests need `NAVMAP_TEST_ADMIN_URL`, an administrator address of a PostgreSQL server used only for tests. They drop and recreate the two `navmap_*_testing` databases. The browser test of milestone 2 needs Chrome. Exit code 3 means that a test was blocked because something like this is missing.
+The database tests need `NAVMAP_TEST_ADMIN_URL`, an administrator address of a PostgreSQL server used only for tests, and `with-test-database.sh` sets it. They drop and recreate the two `navmap_*_testing` databases. The browser test of milestone 2 needs Chrome. Exit code 3 means that a test was blocked because something like this is missing.
 
 ## Rules for this repository
 

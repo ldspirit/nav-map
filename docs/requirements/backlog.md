@@ -6,4 +6,6 @@ The future proposals already listed in the requirements (motorcycle-specific nav
 
 ## Items
 
-No items recorded yet.
+| Date | Item | Raised by |
+| --- | --- | --- |
+| 2027-01-01 | Ship one open font with the web map, so that the number of street names it shows does not depend on the device's own font. Found in milestone 2 | Engineering |

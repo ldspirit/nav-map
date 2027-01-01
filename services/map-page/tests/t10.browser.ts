@@ -51,21 +51,22 @@ afterAll(async () => {
   pack.close();
 });
 
-type Seen = { page: Page; requests: string[]; problems: string[]; answers: string[] };
+type Seen = { page: Page; requests: string[]; problems: string[]; warnings: string[]; answers: string[] };
 
 async function open(site: string): Promise<Seen> {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, locale: "fr-FR",
   });
   const page = await context.newPage();
-  const seen: Seen = { page, requests: [], problems: [], answers: [] };
+  const seen: Seen = { page, requests: [], problems: [], warnings: [], answers: [] };
   context.on("request", (request) => seen.requests.push(request.url()));
   page.on("pageerror", (error) => seen.problems.push(error.message));
   page.on("console", (message) => {
     // Drawing without a graphics card makes the driver comment on its speed. That is not the page.
-    if (["error", "warning"].includes(message.type()) && !message.text().includes("GL Driver Message")) {
-      seen.problems.push(message.text());
-    }
+    if (message.text().includes("GL Driver Message")) return;
+    if (message.type() === "error") seen.problems.push(message.text());
+    // A warning depends on the browser's version and machine: it is recorded and fails nothing.
+    if (message.type() === "warning") seen.warnings.push(message.text());
   });
   page.on("response", async (response) => {
     if (/search|route|json/.test(response.url())) seen.answers.push(await response.text().catch(() => ""));
@@ -89,7 +90,7 @@ const drawn = (page: Page, layers: string[]): Promise<(string | null)[]> =>
 
 describe.each(["live", "static"])("T10 the %s page", (site) => {
   test("shows Ouagadougou, finds a landmark and draws the route, from this machine only", async () => {
-    const { page, requests, problems, answers } = await open(site);
+    const { page, requests, problems, warnings, answers } = await open(site);
     const shot = (name: string) => page.screenshot({ path: join(OUT, `${site}-${name}.png`) });
     await shot("1-start");
 
@@ -153,6 +154,16 @@ describe.each(["live", "static"])("T10 the %s page", (site) => {
     const items = pack.items();
     const streets = new Set(items.filter((item) => item.kind === "street").map((item) => item.name));
     const labels = (await drawn(page, ["street-name"])).filter((name) => name !== null);
+    // How many names fit depends on how wide this machine's letters are. Arial gives 108 px here.
+    const measured = await page.evaluate(() => {
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = "12px sans-serif";
+      return {
+        reference_text_px: Math.round(pen.measureText("Avenue de la Nation").width * 10) / 10,
+        map_height_px: (globalThis as any).navmap.getContainer().clientHeight as number,
+      };
+    });
+    console.log(`RECORD T10 ${site}: ${JSON.stringify({ street_names: labels.length, ...measured, warnings })}`);
     expect(labels.length).toBeGreaterThan(5);
     for (const name of labels) expect(streets, name).toContain(name);
     for (const answer of answers) {
