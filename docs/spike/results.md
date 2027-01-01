@@ -14,9 +14,11 @@ Status on 28 November 2026: the spike has started. Only the items in the first t
 | 2026-11-28 | Source availability | The GitHub repositories of CoMaps (mirror), valhalla-mobile and Ferrostar are reachable | Assistant workspace |
 | 2026-11-28 | CI run of the pipeline tests | The `pipeline-tests` workflow passed on the first push to `main` (run 46117817549, 11 seconds) | GitHub Actions |
 | 2026-11-28 | A1, Ouagadougou city pack build | Routing tileset 32.5 MB built in 5.3 s; vector tiles 9 MB; routes found for car, motorcycle and pedestrian on 30 of 30 pairs, motor scooter on 17 of 30. Details in section A1 | GitHub Actions |
+| 2027-01-01 | A1 repeated on the build machine, whole country | Routing tileset 132.1 MB built in 15.2 s. 79 of 79 landmark routes found, all instructions in French. Details in the local spike section | Build machine |
+| 2027-01-01 | B5, numbering algorithm on real streets | Gounghin: 1,911 candidate properties numbered on 172 streets with no rule broken. Nioko 2: not possible, OpenStreetMap has almost no buildings there | Build machine |
 | 2026-11-28 | Workspace limits | The workspace cannot reach the Geofabrik extract server, the Open Buildings storage, the Overpass API, Codeberg or the Android SDK download server | Assistant workspace |
 
-What these tests do not show: the numbering algorithm has not been run on real streets or real consolidated properties, and the P-number tests are correctness tests, not security tests.
+What these tests do not show: the numbering algorithm has not been run on compounds checked by a person, and the P-number tests are correctness tests, not security tests.
 
 ## Findings from the first numbering tests
 
@@ -70,6 +72,52 @@ Routes ran between the same 30 random pairs of points in the central half of the
 - **Not shown:** route quality was not checked, only that a route was returned. The tiles were not rendered or inspected. Phone speed, memory and battery are unknown; a phone will be slower than the CI runner.
 - **Tooling note:** the Valhalla Python package documents a `--quiet` option that version 3.9.3 rejects.
 
+## Local map-data spike (1 January 2027)
+
+**Tested** on the build machine (Linux, 12 processor cores), not on a phone. Input: the Burkina Faso extract from Geofabrik, 81.5 MB, data timestamp 2026-12-31, checksum verified. Scripts: `spike/a1_city_pack/` and `spike/b5_real_streets/`. Generated numbers stay in the ignored `data/` folder.
+
+### Routing
+
+| Measure | Result | Label |
+| --- | --- | --- |
+| Whole-country routing tileset | 503 files, 132.1 MB, built in 15.2 s | Tested |
+| The 30 random pairs of test A1 | Same route counts as in CI: car, motorcycle and pedestrian 30 of 30, motor scooter 17 of 30 | Tested |
+| Routes between 13 landmarks in Ouagadougou | 78 of 78 found; median 6.4 km; median 5.5 ms, slowest 76 ms | Tested |
+| Airport to Bobo-Dioulasso | 359 km, calculated in 27 ms | Tested |
+| Instructions | 970 instructions, none in English | Tested |
+| Start and end of a route | Median 23 to 30 m from the landmark, at most 146 m | Tested |
+| Drawn line against stated distance | Within 0.3% on every route | Tested |
+| Travel times | Average 49 km/h across the city, without traffic. Probably too fast for real driving; not compared with real trips | Unverified |
+| Route quality | One route was read step by step and is sensible. The others were not checked by a person | Unverified |
+
+### House numbering on real streets
+
+Buildings came from OpenStreetMap. They were grouped only by road block and a gap under 3 m, which is a first approximation of a compound.
+
+| Measure | Gounghin | Nioko 2 |
+| --- | --- | --- |
+| Buildings in OpenStreetMap | 7,818 | 11 |
+| Buildings within 30 m / 100 m of any road (B1, B6) | 92.9% / 99.3% | Too few buildings |
+| Streets with no name | 320 of 460 | 1,172 of 1,183 |
+| Buildings with an official house number | 0 | 0 |
+| Candidate properties numbered | 1,911 on 172 streets | 6 on 5 streets |
+| Duplicate, wrong-side or out-of-order numbers | 0 | 0 |
+| Same result when the input is shuffled | Yes | Yes |
+| Highest number | 127 | 2 |
+
+All figures in this table are **Tested**. Adding one building in ten later, in Gounghin, changed no existing number.
+
+### What was learned
+
+- **Nioko 2 needs another building source.** OpenStreetMap has hundreds of residential roads there and almost no buildings, in every cell between 12.40 and 12.43 north around the place names. Open Buildings is planned for M4.
+- **The exact place of Nioko 2 is uncertain.** OpenStreetMap has no outline for either district. It puts "Nioko II" near 12.430, -1.458 and the "Marché de Nioko 2" near 12.402, -1.442, about 3.6 km apart. The boxes used here must be confirmed by the project owner.
+- **Spacing alone does not find compounds.** In Gounghin 116 candidates were too large to be one compound, and they hold 2,973 of the 7,818 buildings. Walls and other evidence are needed (ADR 0010).
+- **Most streets have no name.** In the whole city box, 97% of residential road pieces are unnamed, so chaining unnamed roads decides most street numbering. The architecture does not define it. This spike continued a street through a junction when it turned by less than 30 degrees.
+- **Two road shapes need a rule:** each arc of a roundabout became its own street, and the two sides of a divided road became two streets.
+- **Buildings added later:** of 213, 160 fell between two numbers and took a letter. 24 past the last number also took a letter, 22 before the first number needed an administrator, and 7 were on a side or street with no numbers yet.
+- **Unused numbers:** on streets with at least ten properties, a median of 23% of numbers are skipped to keep the two sides in step.
+- **Tooling note:** the Valhalla package finds its programs only when the Python environment is activated.
+
 ## C. Payments: documentation review (28 November 2026)
 
 Nothing in this section was tested. No sandbox payment has been made. Each line says where it comes from.
@@ -120,7 +168,7 @@ Still to do for section D: compile CoMaps for Android in CI and run the generato
 | Area | Status | Blocked by |
 | --- | --- | --- |
 | A. Mapping and navigation on Android | A1 (city pack build) done, see above; A2 to A8 not started | The Android prototype and its CI build are next; physical Android phones for measurements |
-| B. Geographic data quality in two districts | Not started | Choice of the two districts; the data jobs run in GitHub Actions |
+| B. Geographic data quality in two districts | B1, B5 and B6 measured for Gounghin with OpenStreetMap buildings, see above; B2 to B4 not started | Open Buildings footprints (milestone 4) and a person for the manual checks |
 | C. Payments | Documentation review done (above); sandbox tests not started | Merchant sandbox accounts |
 | D. CoMaps build and evaluation | Source review done (above); build not started | A CI build job |
 
