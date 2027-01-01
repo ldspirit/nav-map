@@ -1,0 +1,44 @@
+name: review
+
+# Runs only when somebody puts the "ci-review" label on a pull request: once when the work
+# is ready, and once more if the final commit changed (rule A142). Never on a push.
+# The labelled commit must not contain the skip-ci marker, or GitHub starts nothing.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  accept:
+    if: github.event.label.name == 'ci-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          # A throwaway database that exists only during this run.
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: python -m pip install -q $(grep -v -e '^#' -e nodejs-wheel requirements-dev.txt)
+      - run: npm ci --no-audit --no-fund
+      - run: scripts/accept.sh M1
+        env:
+          NAVMAP_TEST_ADMIN_URL: postgres://postgres:ci-only@localhost:5432/postgres

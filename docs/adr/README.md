@@ -16,6 +16,7 @@ One numbered Markdown file per decision. A record is never deleted; a later reco
 | [0008](0008-two-databases.md) | Separate proprietary and OpenStreetMap-derived databases | Accepted |
 | [0009](0009-engineering-toolchain.md) | Engineering toolchain | Accepted on paper |
 | [0010](0010-compound-consolidation.md) | Consolidate compounds before numbering | Accepted |
+| [0011](0011-local-build-environment.md) | Local build and test environment without containers | Accepted |
 
 ## Template
 
