@@ -87,6 +87,10 @@ def origin(extracted: Path) -> tuple[str, datetime.date]:
         raise FootprintError(f"{extracted.name} does not say where it comes from") from error
 
 
+def count(extracted: Path) -> int:
+    return pyarrow.parquet.read_metadata(extracted).num_rows
+
+
 def read(extracted: Path, bounds: Bounds, least_confidence: float = 0.0) -> list[Footprint]:
     """The buildings of an extracted file inside the bounds, in a fixed order.
 
