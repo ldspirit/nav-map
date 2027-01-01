@@ -1,0 +1,109 @@
+name: spike-city-pack
+
+# Spike test A1: build an Ouagadougou city pack (routing tileset and vector tiles)
+# and record sizes and timings. Measurements are from the CI runner, not a phone.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "spike/a1_city_pack/**"
+      - ".github/workflows/spike-city-pack.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # min_lon,min_lat,max_lon,max_lat around Ouagadougou
+      BBOX: "-1.72,12.22,-1.33,12.52"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install -q pyvalhalla==3.9.3
+
+      - name: Download the Burkina Faso extract
+        run: |
+          mkdir -p data out
+          curl -fsSL -o data/burkina-faso.osm.pbf https://download.geofabrik.de/africa/burkina-faso-latest.osm.pbf
+          ls -l data
+
+      - name: Clip to Ouagadougou
+        run: |
+          osmium extract --bbox "$BBOX" --strategy complete_ways --overwrite \
+            -o data/ouagadougou.osm.pbf data/burkina-faso.osm.pbf
+          {
+            echo "### Input data"
+            echo
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Burkina Faso extract | $(du -m data/burkina-faso.osm.pbf | cut -f1) MB |"
+            echo "| Extract timestamp | $(osmium fileinfo -g header.option.osmosis_replication_timestamp data/burkina-faso.osm.pbf) |"
+            echo "| Ouagadougou clip | $(du -k data/ouagadougou.osm.pbf | cut -f1) KB |"
+            echo "| Ways tagged highway in the clip | $(osmium tags-filter -o /tmp/hw.osm.pbf --overwrite data/ouagadougou.osm.pbf w/highway >/dev/null 2>&1; osmium fileinfo -e -g data.count.ways /tmp/hw.osm.pbf) |"
+            echo "| Ways tagged building in the clip | $(osmium tags-filter -o /tmp/bd.osm.pbf --overwrite data/ouagadougou.osm.pbf w/building >/dev/null 2>&1; osmium fileinfo -e -g data.count.ways /tmp/bd.osm.pbf) |"
+            echo
+          } | tee out/summary.md
+
+      - name: Build the routing tileset and time routes
+        run: |
+          python spike/a1_city_pack/build_routing.py data/ouagadougou.osm.pbf out \
+            --bbox="$BBOX" --routes 30 | tee -a out/summary.md
+
+      - name: Build vector tiles with Planetiler
+        run: |
+          curl -fsSL -o planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+          start=$(date +%s)
+          java -Xmx4g -jar planetiler.jar --osm-path=data/ouagadougou.osm.pbf \
+            --output=out/ouagadougou.mbtiles --download --force > out/planetiler.log 2>&1 \
+            || { tail -60 out/planetiler.log; exit 1; }
+          end=$(date +%s)
+          {
+            echo
+            echo "### Vector tiles (measured on this machine, not on a phone)"
+            echo
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Planetiler run time, including downloads of its support data | $((end - start)) s |"
+            echo "| Vector tile file (MBTiles, all zoom levels) | $(du -m out/ouagadougou.mbtiles | cut -f1) MB |"
+          } | tee -a out/summary.md
+
+      - name: Publish the summary
+        if: always()
+        run: |
+          [ -f out/summary.md ] && cat out/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spike-a1-report
+          path: |
+            out/summary.md
+            out/routing_report.json
+            out/valhalla_build.log
+            out/planetiler.log
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ouagadougou-city-pack
+          path: |
+            out/ouagadougou.mbtiles
+            out/valhalla_tiles.tar
+          retention-days: 7

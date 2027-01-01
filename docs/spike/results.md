@@ -13,6 +13,7 @@ Status on 28 November 2026: the spike has started. Only the items in the first t
 | 2026-11-28 | Valhalla Python package | `pyvalhalla` 3.9.3 installs and imports on Linux with Python 3.13. No tiles were built and no route was computed | Assistant workspace |
 | 2026-11-28 | Source availability | The GitHub repositories of CoMaps (mirror), valhalla-mobile and Ferrostar are reachable | Assistant workspace |
 | 2026-11-28 | CI run of the pipeline tests | The `pipeline-tests` workflow passed on the first push to `main` (run 46117817549, 11 seconds) | GitHub Actions |
+| 2026-11-28 | A1, Ouagadougou city pack build | Routing tileset 32.5 MB built in 5.3 s; vector tiles 9 MB; routes found for car, motorcycle and pedestrian on 30 of 30 pairs, motor scooter on 17 of 30. Details in section A1 | GitHub Actions |
 | 2026-11-28 | Workspace limits | The workspace cannot reach the Geofabrik extract server, the Open Buildings storage, the Overpass API, Codeberg or the Android SDK download server | Assistant workspace |
 
 What these tests do not show: the numbering algorithm has not been run on real streets or real consolidated properties, and the P-number tests are correctness tests, not security tests.
@@ -22,6 +23,52 @@ What these tests do not show: the numbering algorithm has not been run on real s
 - **Tested:** on a one-sided street, a single property on the other side at the far end receives a number next to its neighbours (19 opposite 20), as intended.
 - **Tested:** a later property with no lower neighbour on its side (it sits before the first numbered property) is not handled automatically. The prototype stops and leaves it to an administrator. Technical design must decide this case.
 - **Not handled yet:** a later property that sits between a numbered property and one of its existing suffixes (between 5 and 5A) gets the next free letter, so suffix letters are not guaranteed to follow geographic order.
+
+## A1. Ouagadougou city pack build (28 November 2026)
+
+**Tested** in GitHub Actions, workflow `spike-city-pack`, run 46118812913 on branch `spike/a1-city-pack`. All figures are from the CI runner, not from a phone.
+
+### Input
+
+| Measure | Value |
+| --- | --- |
+| Burkina Faso OpenStreetMap extract (Geofabrik) | 82 MB, data timestamp 2026-11-27 |
+| Ouagadougou clip, box -1.72, 12.22 to -1.33, 12.52 | 16.7 MB |
+| Ways tagged as roads or paths in the clip | 72,829 |
+| Ways tagged as buildings in the clip | 380,298 |
+
+### Routing tileset (Valhalla 3.9.3 through its Python package)
+
+| Measure | Value |
+| --- | --- |
+| Tile build time | 5.3 s |
+| Routing tile files | 11 |
+| Routing tileset size (tar) | 32.5 MB |
+
+| Profile | Routes found / asked | Median time | 95th percentile | Median length | Longest |
+| --- | --- | --- | --- | --- | --- |
+| Car | 30 / 30 | 15.2 ms | 38.6 ms | 11.2 km | 32.2 km |
+| Motorcycle | 30 / 30 | 14.2 ms | 37.4 ms | 14.7 km | 32.2 km |
+| Motor scooter | 17 / 30 | 14.5 ms | 46.4 ms | 17.9 km | 31.1 km |
+| Pedestrian | 30 / 30 | 8.1 ms | 34.4 ms | 9.1 km | 24.5 km |
+
+Routes ran between the same 30 random pairs of points in the central half of the box, with instructions requested in French.
+
+### Vector tiles (Planetiler, OpenMapTiles schema)
+
+| Measure | Value |
+| --- | --- |
+| Run time, including download of Planetiler's support data | 94 s |
+| Vector tile file (MBTiles, all zoom levels) | 9 MB |
+
+### What this shows, and what it does not
+
+- **Tested:** the routing tileset and the vector tiles both build from the public extract in under three minutes of CI time in total.
+- **Estimate:** an Ouagadougou city pack is about 41.5 MB uncompressed (32.5 MB routing plus 9 MB map). The two files together compressed to 21.1 MB as a zip in the first run.
+- **Tested:** the motor scooter profile failed on 13 of 30 pairs with "No path could be found for input", while the motorcycle and car profiles found all 30. The cause is not yet known. It matters because motorcycles are a proposed future navigation mode.
+- **Tested:** OpenStreetMap already holds about 380,000 building outlines in this box. Section B should compare them with Open Buildings before choosing a footprint source.
+- **Not shown:** route quality was not checked, only that a route was returned. The tiles were not rendered or inspected. Phone speed, memory and battery are unknown; a phone will be slower than the CI runner.
+- **Tooling note:** the Valhalla Python package documents a `--quiet` option that version 3.9.3 rejects.
 
 ## C. Payments: documentation review (28 November 2026)
 
@@ -72,7 +119,7 @@ Still to do for section D: compile CoMaps for Android in CI and run the generato
 
 | Area | Status | Blocked by |
 | --- | --- | --- |
-| A. Mapping and navigation on Android | Not started | Physical Android phones for measurements; the Android prototype and CI build are next |
+| A. Mapping and navigation on Android | A1 (city pack build) done, see above; A2 to A8 not started | The Android prototype and its CI build are next; physical Android phones for measurements |
 | B. Geographic data quality in two districts | Not started | Choice of the two districts; the data jobs run in GitHub Actions |
 | C. Payments | Documentation review done (above); sandbox tests not started | Merchant sandbox accounts |
 | D. CoMaps build and evaluation | Source review done (above); build not started | A CI build job |
