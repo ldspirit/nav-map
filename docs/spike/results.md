@@ -103,17 +103,17 @@ Buildings came from OpenStreetMap. They were grouped only by road block and a ga
 | Building outlines that carry a house number | 0 | 0 |
 | Separate address points with a house number and a street | 30 | 0 |
 | Candidate properties numbered | 1,911 on 172 streets | 6 on 5 streets |
-| Candidates left out because they are over 50 m from a street | 146 | Not recorded |
+| Candidates left out because they are over 50 m from a street | 146 | 5 |
 | Duplicate, wrong-side or out-of-order numbers within one street as built by the script | 0 | 0 |
-| Properties that share street name and number with another property on a separate piece of a same-named street | 37 | Not checked |
+| Properties that share street name and number with another property on a separate piece of a same-named street | 37 | 0 |
 | Same result when the input is shuffled | Yes | Yes |
 | Highest number | 127 | 2 |
 
-All figures in this table are **Tested**. An independent review reproduced them on 1 January 2027 and added the address points, the 37 shared addresses and the street-traffic row.
+All figures in this table are **Tested**. An independent review reproduced them on 1 January 2027 and added the address points, the 37 shared addresses and the street-traffic row. The address points, the 37 shared addresses, and below the 11 letters out of order and "no duplicate number", come from the reviewer's own runs, not from the committed scripts.
 
 Adding one building in ten later, in Gounghin, gave no duplicate number. The prototype cannot change an existing number when it adds one, so that is a property of its design, not a test result. In 11 of 160 cases the new letter is out of geographic order, a limit already listed above.
 
-**The rule "government numbers win" was not applied.** The architecture says a street that already has government-issued numbers is not numbered automatically. The script looked for such numbers on building outlines only and missed the 30 address points. It numbered the streets next to them, and four of those streets carry the same name as an address point. OpenStreetMap does not say whether these numbers were issued by the government. Milestone 4 must read address points as well.
+**The rule "government numbers win" was not applied.** The architecture says a street that already has government-issued numbers is not numbered automatically. The script looked for such numbers on building outlines only and missed the 30 address points. It numbered the streets next to them. Of the five streets nearest to the address points, two carry the same name as an address point; four numbered streets do in total. OpenStreetMap does not say whether these numbers were issued by the government. Milestone 4 must read address points as well.
 
 ### What was learned
 
@@ -121,10 +121,12 @@ Adding one building in ten later, in Gounghin, gave no duplicate number. The pro
 - **The exact place of Nioko 2 is uncertain.** OpenStreetMap has no outline for either district. It puts "Nioko II" near 12.430, -1.458 and the "Marché de Nioko 2" near 12.402, -1.442, about 3.6 km apart. The boxes used here must be confirmed by the project owner.
 - **Spacing alone does not find compounds.** In Gounghin 116 candidates were too large to be one compound, and they hold 2,973 of the 7,818 buildings. Walls and other evidence are needed (ADR 0010).
 - **Most streets have no name.** In the whole city box, 97% of residential road pieces are unnamed (counted with a script that was not kept), so chaining unnamed roads decides most street numbering. The architecture does not define it. This spike continued a street through a junction when it turned by less than 30 degrees.
-- **Two road shapes need a rule:** most roundabouts became several streets, one per arc, and the two sides of a divided road became two streets. Pieces of one named street then repeat its house numbers, which is how the 37 shared addresses arise. A street must be joined by name before it is numbered.
+- **Two road shapes need a rule:** one of the four roundabouts became several streets, one per arc, while three stayed whole, and the two sides of a divided road became two streets. Pieces of one named street then repeat its house numbers. That explains part of the 37 shared addresses, not all of them: at least 12 are on a side branch of a same-named street, which needs its own rule in milestone 4. A street must be joined by name before it is numbered.
 - **Buildings added later:** of 213, 160 fell between two numbers and took a letter. 24 past the last number also took a letter, 22 before the first number needed an administrator, and 7 were on a side or street with no numbers yet.
 - **Unused numbers:** on streets with at least ten properties, a median of 23% of numbers are skipped to keep the two sides in step.
 - **Tooling note:** the Valhalla package finds its programs only when the Python environment is activated.
+
+Corrected on 1 January 2027, after this spike was merged: the two Nioko 2 cells that said "Not recorded" and "Not checked", the sentence on streets named like an address point, the sentence on roundabouts, the cause of the 37 shared addresses, and where the reviewer's figures come from. Pull request 3 lists the sentences as they were.
 
 ## C. Payments: documentation review (28 November 2026)
 
