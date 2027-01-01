@@ -18,6 +18,7 @@ This repository is the only repository for the new build. No code is reused from
 | Backlog of future improvements | [docs/requirements/backlog.md](docs/requirements/backlog.md) |
 | Technical architecture, Version 1.0 | [docs/architecture/architecture-v1.0.md](docs/architecture/architecture-v1.0.md) |
 | Architecture decision records | [docs/adr/](docs/adr/) |
+| Version 1.0 roadmap | [docs/roadmap-v1.md](docs/roadmap-v1.md) |
 | Technical spike plan | [docs/spike/plan.md](docs/spike/plan.md) |
 | Technical spike results | [docs/spike/results.md](docs/spike/results.md) |
 
