@@ -44,6 +44,9 @@ const HEADERS = {
 /** The names of this machine. A page of another site cannot reach the server under its own name. */
 const THIS_MACHINE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/;
 
+/** A parameter that is given twice arrives as a list. Only a single value is read. */
+const one = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
 /** "lon,lat" in plain decimals. A program that writes a number in full gives up to 22 of them. */
 export function parsePoint(text: string | undefined): Point | undefined {
   const match = /^(-?\d{1,3}(?:\.\d{1,22})?),(-?\d{1,2}(?:\.\d{1,22})?)$/.exec(text ?? "");
@@ -84,14 +87,14 @@ export function buildPageServer(packFolder: string, routingUrl: string): Fastify
       .send(Buffer.from(tile));
   });
 
-  app.get<{ Querystring: { q?: string } }>("/search", async (request) => ({
-    results: pack.search(String(request.query.q ?? "").slice(0, 100)),
+  app.get<{ Querystring: { q?: unknown } }>("/search", async (request) => ({
+    results: pack.search((one(request.query.q) ?? "").slice(0, 100)),
   }));
 
-  app.get<{ Querystring: { from?: string; to?: string; mode?: string } }>("/route", async (request, reply) => {
+  app.get<{ Querystring: { from?: unknown; to?: unknown; mode?: unknown } }>("/route", async (request, reply) => {
     const { from: fromText, to: toText, mode = "car" } = request.query;
-    const [from, to] = [parsePoint(fromText), parsePoint(toText)];
-    if (!from || !to || !isMode(mode) || !pack.contains(from) || !pack.contains(to)) {
+    const [from, to] = [parsePoint(one(fromText)), parsePoint(one(toText))];
+    if (!from || !to || typeof mode !== "string" || !isMode(mode) || !pack.contains(from) || !pack.contains(to)) {
       return reply.code(400).send({ error: "bad-request" });
     }
     try {

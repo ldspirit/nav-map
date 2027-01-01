@@ -10,4 +10,5 @@ The future proposals already listed in the requirements (motorcycle-specific nav
 | --- | --- | --- |
 | 2027-01-01 | Ship one open font with the web map, so that the number of street names it shows does not depend on the device's own font. Found in milestone 2 | Engineering |
 | 2027-01-01 | Fix every downloaded build tool by checksum: Python packages with their dependencies, GitHub Actions and the test database image are fixed by version only. Found by the review of milestone 2 | Engineering |
+| 2027-01-01 | Call the routing engine inside the page's server program instead of through a local network port, which any website open on the same machine can ask for routes. Found by the review of milestone 2 | Engineering |
 | 2027-01-01 | Rank every match in the live page's place search, as the static page does, so that both give the same list for very common words. Found by the review of milestone 2 | Engineering |

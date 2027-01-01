@@ -92,12 +92,24 @@ def serve(pack: Path, port: int) -> int:
 
 
 def export_page(pack: Path, out: Path) -> None:
-    """Writes the page as plain files with sample routes. It needs no server program."""
+    """Writes the page as plain files with sample routes. It needs no server program.
+
+    The files are written next to `out` and moved there when all of them exist, so that half
+    a page is never taken for a page, whether the export failed or was interrupted.
+    """
     if out.exists() and any(out.iterdir()):
         raise MapDataError(f"{out} is not empty")
-    with routing_service(checked(pack)) as (_, settings):
-        result = subprocess.run(["node", PAGE / "export.ts"], stdin=subprocess.DEVNULL,
-                                env={**settings, "NAVMAP_OUT": str(out.resolve())})
-    if result.returncode != 0:
-        shutil.rmtree(out, ignore_errors=True)  # half a page must not be taken for a page
-        raise MapDataError("the static page could not be written")
+    out = out.resolve()
+    unfinished = out.with_name(f".{out.name}.unfinished")
+    shutil.rmtree(unfinished, ignore_errors=True)
+    try:
+        with routing_service(checked(pack)) as (_, settings):
+            result = subprocess.run(["node", PAGE / "export.ts"], stdin=subprocess.DEVNULL,
+                                    env={**settings, "NAVMAP_OUT": str(unfinished)})
+        if result.returncode != 0:
+            raise MapDataError("the static page could not be written")
+        if out.exists():
+            out.rmdir()
+        unfinished.rename(out)
+    finally:
+        shutil.rmtree(unfinished, ignore_errors=True)

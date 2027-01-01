@@ -8,6 +8,7 @@ import { extname, join, normalize } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, onTestFailed, test } from "vitest";
+import { distanceM } from "../public/search.js";
 import { Pack } from "../src/pack.ts";
 import { launchBrowser } from "./browser.ts";
 
@@ -152,6 +153,14 @@ describe.each(["live", "static"])("T10 the %s page", (site) => {
       }, point);
       expect(inside).toBe(true);
     }
+    // The line ends at the landmark that was found, and the live page asked for exactly that place.
+    const landmark = pack.search("cathedrale")[0]!;
+    expect(distanceM(line.at(-1)!, [landmark.lon, landmark.lat])).toBeLessThan(500);
+    if (site === "live") {
+      const end = `to=${landmark.lon.toFixed(6)},${landmark.lat.toFixed(6)}`;
+      expect(requests.map((url) => decodeURIComponent(url)).filter((url) => url.includes("/route?") && url.includes(end)))
+        .toHaveLength(1);
+    }
     expect(await page.locator("#summary").textContent()).toMatch(/^\d+([,.]\d)? k?m · \d+ min/);
     expect(await page.locator("#steps li").count()).toBeGreaterThan(2);
     expect(await inView()).toBe(true);
@@ -185,6 +194,10 @@ describe.each(["live", "static"])("T10 the %s page", (site) => {
     console.log(`RECORD T10 ${site}: ${JSON.stringify({ street_names: labels.length, ...measured, warnings })}`);
     expect(labels.length).toBeGreaterThan(5);
     for (const name of labels) expect(streets, name).toContain(name);
+    // The map draws no house number at all, and the answers that are checked next are really there.
+    expect(await page.evaluate(() => (globalThis as any).navmap.getStyle().layers
+      .filter((layer: any) => layer["source-layer"] === "housenumber").length)).toBe(0);
+    expect(answers.filter((answer) => answer.includes('"osm":"')).length).toBeGreaterThan(0);
     for (const answer of answers) {
       for (const [, osm] of answer.matchAll(/"osm":"([^"]*)"/g)) expect(osm).toMatch(/^(node|way|relation)\/\d+$/);
       expect(answer).not.toMatch(P_NUMBER);

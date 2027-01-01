@@ -2,11 +2,14 @@
 
 import json
 import sqlite3
+import subprocess
+from pathlib import Path
 
 import osmium
 import pytest
 
 from mapdata import refresh as refreshing
+from mapdata import serve as serving
 from mapdata.area import MapDataError, load_area
 from mapdata.osmread import Counts, data_timestamp, middle, read_extract, with_srid
 from mapdata.pack import FILES, verify_pack, write_manifest
@@ -199,6 +202,17 @@ def test_a_pack_is_complete_unchanged_and_nothing_more(tmp_path):
         verify_pack(pack)
     (pack / "extra").unlink()
     manifest = (pack / "manifest.json").read_text()
+    # The manifest is not signed, so every field the page and the commands read is checked.
+    facts = json.loads(manifest)
+    for change in ({"title": None}, {"title": ""}, {"version": 1}, {"bounds": [1, 2, 3]}, {"bounds": [3, 2, 1, 4]},
+                   {"center": [0, 0]}, {"center": "x"}, {"bytes": "big"}, {"samples": "yalgado"}, {"licences": []},
+                   {"licences": [{"attribution": "<img src=x onerror=alert(1)>", "url": "https://example.org"}]},
+                   {"licences": [{"attribution": "© OpenStreetMap contributors", "url": "javascript:alert(1)"}]},
+                   {"licences": [{"attribution": "© OpenStreetMap contributors"}]}):
+        changed = {key: value for key, value in (facts | change).items() if value is not None}
+        (pack / "manifest.json").write_text(json.dumps(changed))
+        with pytest.raises(MapDataError, match="not complete"):
+            verify_pack(pack)
     for damaged in ("", "[]", "{}", manifest[:-20], manifest.replace('"format": 1', '"format": 2')):
         (pack / "manifest.json").write_text(damaged)
         with pytest.raises(MapDataError):
@@ -255,3 +269,49 @@ def test_an_airport_leads_to_its_terminal(tmp_path):
     build_search(tmp_path / "in.sqlite", AREA, tmp_path / "out.sqlite")
     found = sqlite3.connect(tmp_path / "out.sqlite").execute("select name, lon, lat from item order by osm").fetchall()
     assert found == [("Aéroport", -1.5139, 12.3551), ("Bar", -1.5155, 12.351)]
+
+
+def test_an_airport_keeps_its_place_when_its_terminal_is_outside_the_pack(tmp_path):
+    db = sqlite3.connect(tmp_path / "in.sqlite")
+    from mapdata.osmread import SCHEMA
+    db.executescript(SCHEMA)
+    east = AREA.bounds[2]
+    db.execute("insert into place values ('way', 1, 'aeroway=aerodrome', 'Aéroport', '', ?, 12.3)", (east - 0.01,))
+    db.execute("insert into terminal values (5, ?, 12.3)", (east + 0.01,))  # 2 km away, outside the bounds
+    db.commit()
+    build_search(tmp_path / "in.sqlite", AREA, tmp_path / "out.sqlite")
+    found = sqlite3.connect(tmp_path / "out.sqlite").execute("select lon, lat from item").fetchall()
+    assert found == [(east - 0.01, 12.3)]
+
+
+def test_an_interrupted_export_leaves_no_page(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def no_routing(pack):
+        yield None, {}
+
+    def write(stop):
+        def run(command, stdin, env):
+            folder = Path(env["NAVMAP_OUT"])
+            folder.mkdir()
+            (folder / "index.html").write_text("page")
+            if stop:
+                raise stop
+            return subprocess.CompletedProcess(command, 0)
+        return run
+
+    monkeypatch.setattr(serving, "checked", lambda pack: pack)
+    monkeypatch.setattr(serving, "routing_service", no_routing)
+    out = tmp_path / "page"
+    for stop in (KeyboardInterrupt(), OSError("disk full")):
+        monkeypatch.setattr(serving.subprocess, "run", write(stop))
+        with pytest.raises(type(stop)):
+            serving.export_page(tmp_path / "pack", out)
+        assert list(tmp_path.iterdir()) == []
+    out.mkdir()  # an empty folder that is already there is used
+    monkeypatch.setattr(serving.subprocess, "run", write(None))
+    serving.export_page(tmp_path / "pack", out)
+    assert [p.name for p in tmp_path.iterdir()] == ["page"] and (out / "index.html").read_text() == "page"
+    with pytest.raises(MapDataError, match="is not empty"):
+        serving.export_page(tmp_path / "pack", out)

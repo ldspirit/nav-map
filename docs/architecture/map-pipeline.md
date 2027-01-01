@@ -37,6 +37,7 @@ An area is one file in `services/pipeline/mapdata/areas/`. `us-test` (District o
 - It shows OpenStreetMap data only: no accounts, no platform addresses, no generated names or numbers.
 - It is read-only and contacts only the machine that serves it. It is not published.
 - The live page's server listens on this machine only and answers only under this machine's names (`127.0.0.1`, `localhost`), so a page of another website cannot read its answers.
+- The routing service next to it also listens on this machine only, but it answers under any host name and lets any website read its answers. It holds OpenStreetMap routes and nothing else (backlog).
 - The **live page** calculates routes by car, motorcycle or on foot. The **static page** has a fixed set of car routes, labelled as samples with their date, and offers no live routing.
 - Travel times exclude traffic and have not been compared with real trips. The page says so.
 

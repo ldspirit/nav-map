@@ -356,6 +356,6 @@ def test_static_page_is_complete_and_its_routes_are_samples(built, tmp_path):
     (unfinished / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(MapDataError, match="could not be written"):
         export_page(unfinished, tmp_path / "half")
-    assert not (tmp_path / "half").exists()
+    assert [p.name for p in tmp_path.iterdir()] == ["pack"]
     with pytest.raises(MapDataError, match="is not empty"):
         export_page(built.pack, out)

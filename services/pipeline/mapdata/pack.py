@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from .area import Area, MapDataError
@@ -17,6 +18,34 @@ LICENCES = [
     {"part": "tile schema", "licence": "CC BY 4.0", "attribution": "© OpenMapTiles",
      "url": "https://openmaptiles.org"},
 ]
+
+
+# The attribution becomes a link in the page, and the manifest is not signed (ADR 0012).
+PLAIN_TEXT = re.compile(r"[^<>&\"']{1,100}")
+WEB_ADDRESS = re.compile(r"https://[A-Za-z0-9._/-]{1,200}")
+
+
+def check_facts(manifest: dict) -> None:
+    """The fields that the page and the commands read are all there and of the right kind."""
+    def numbers(value: object, count: int) -> bool:
+        return (isinstance(value, list) and len(value) == count
+                and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in value))
+
+    try:
+        texts = [manifest[key] for key in ("title", "version", "data_timestamp", "instruction_language")]
+        bounds, center, licences = manifest["bounds"], manifest["center"], manifest["licences"]
+        complete = (
+            all(isinstance(text, str) and text for text in texts)
+            and numbers(bounds, 4) and bounds[0] < bounds[2] and bounds[1] < bounds[3]
+            and numbers(center, 2) and bounds[0] <= center[0] <= bounds[2] and bounds[1] <= center[1] <= bounds[3]
+            and numbers([manifest["bytes"]], 1)
+            and isinstance(manifest["samples"], list) and all(isinstance(s, str) for s in manifest["samples"])
+            and isinstance(licences, list) and len(licences) > 0
+            and all(PLAIN_TEXT.fullmatch(one["attribution"]) and WEB_ADDRESS.fullmatch(one["url"]) for one in licences))
+    except (KeyError, TypeError):
+        complete = False
+    if not complete:
+        raise MapDataError("the pack's manifest is not complete")
 
 
 def sha256(path: Path) -> str:
@@ -48,6 +77,7 @@ def verify_pack(folder: Path) -> dict:
         raise MapDataError(f"the pack has no readable manifest: {error}") from error
     if not version_ok:
         raise MapDataError(f"pack format {manifest['format']} is not supported")
+    check_facts(manifest)
     present = {path.name for path in folder.iterdir()} - {MANIFEST}
     if set(listed) != set(FILES) or present != set(FILES):
         raise MapDataError(f"the pack must hold exactly {', '.join(FILES)}; found {sorted(present)}")
