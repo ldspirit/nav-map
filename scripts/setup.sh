@@ -7,3 +7,4 @@ cd "$NAVMAP_ROOT"
 uv pip install --python .venv/bin/python -r requirements-dev.txt
 . scripts/env.sh # again: Node.js may only exist from this point on
 npm ci --no-audit --no-fund
+scripts/get-tile-builder.sh

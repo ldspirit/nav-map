@@ -1,7 +1,7 @@
 [project]
 name = "nav-map-pipeline"
 version = "0.0.1"
-description = "Map data and addressing jobs for the Africa Digital Map Platform (spike prototype)"
+description = "Map data and addressing jobs for the Africa Digital Map Platform"
 requires-python = ">=3.11"
 
 [project.optional-dependencies]
@@ -10,3 +10,5 @@ dev = ["pytest>=8"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["acceptance: builds real versions of the whole country; run by scripts/accept.sh"]
+addopts = "-m 'not acceptance'"

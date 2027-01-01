@@ -21,10 +21,10 @@ const EXTENSIONS: Record<DatabaseKind, readonly string[]> = {
 /** Roles that hold privileges. Login roles of each environment are members of these. */
 const GROUPS: Record<DatabaseKind, readonly string[]> = {
   platform: ["app", "state"],
-  osm: ["app"],
+  osm: ["app", "import"],
 };
 
-export type Role = "owner" | "app" | "state";
+export type Role = "owner" | "app" | "state" | "import";
 export type Passwords = (kind: DatabaseKind, role: Role) => string;
 
 export const databaseName = (kind: DatabaseKind, environment: Environment): string =>
@@ -119,8 +119,11 @@ function dbmate(kind: DatabaseKind, ownerUrl: string, command: "up" | "down"): s
   return result.stdout + result.stderr;
 }
 
-const isMarked = async (db: Queryable): Promise<boolean> =>
-  (await db.query("select to_regclass('ops.environment') is not null as found")).rows[0].found;
+/** A first migration that stopped halfway leaves the marker table empty: that is not marked. */
+const isMarked = async (db: Queryable): Promise<boolean> => {
+  const table = await db.query("select to_regclass('ops.environment') is not null as found");
+  return table.rows[0].found && (await db.query("select 1 from ops.environment")).rows.length > 0;
+};
 
 /** Applies new migrations. A database already marked for another environment is refused. */
 export async function migrateUp(

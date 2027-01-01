@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; img-src 'self' data: blob:; form-action 'none'; base-uri 'none'" />
+    <title>Carte de Ouagadougou</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <header>
+      <label for="query">Chercher un lieu ou une rue</label>
+      <input id="query" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search"
+        placeholder="Ex. : cathédrale, Yalgado, marché" aria-controls="results" />
+      <ul id="results" hidden></ul>
+      <p id="demo" hidden>Démonstration : les trajets sont des exemples calculés à l’avance.
+        <button id="show-samples" type="button">Voir les exemples</button></p>
+    </header>
+    <div id="map" role="region" aria-label="Carte"></div>
+    <p id="notice" role="status" hidden></p>
+    <section id="trip" aria-label="Itinéraire" hidden>
+      <div class="ends">
+        <p><span>Départ</span> <strong id="start"></strong>
+          <button id="change-start" type="button">Changer</button></p>
+        <p><span>Arrivée</span> <strong id="end"></strong>
+          <button id="close" type="button" aria-label="Fermer l’itinéraire">Fermer</button></p>
+      </div>
+      <div class="modes" role="group" aria-label="Moyen de transport">
+        <button type="button" data-mode="car" aria-pressed="true">Voiture</button>
+        <button type="button" data-mode="motorcycle" aria-pressed="false">Moto</button>
+        <button type="button" data-mode="foot" aria-pressed="false">À pied</button>
+      </div>
+      <p id="sample" hidden></p>
+      <p id="summary" role="status"></p>
+      <details>
+        <summary>Étapes</summary>
+        <ol id="steps"></ol>
+      </details>
+    </section>
+    <script type="module" src="page.js"></script>
+  </body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "environments": ["testing"],
+  "source_url": "https://download.geofabrik.de/north-america/us/district-of-columbia-latest.osm.pbf",
+  "instruction_language": "en-US",
+  "pack": {
+    "name": "washington",
+    "title": "Washington (test)",
+    "bounds": [-77.12, 38.79, -76.9, 39.0],
+    "center": [-77.0365, 38.8977],
+    "samples": ["lincoln memorial", "union station"]
+  }
+}
