@@ -15,7 +15,7 @@ jobs:
   accept:
     if: github.event.label.name == 'ci-review'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -39,6 +39,19 @@ jobs:
           node-version: "24"
       - run: python -m pip install -q $(grep -v -e '^#' -e nodejs-wheel requirements-dev.txt)
       - run: npm ci --no-audit --no-fund
+      - run: scripts/get-tile-builder.sh
       - run: scripts/accept.sh M1
         env:
           NAVMAP_TEST_ADMIN_URL: postgres://postgres:ci-only@localhost:5432/postgres
+      - run: scripts/accept.sh M2
+        env:
+          NAVMAP_TEST_ADMIN_URL: postgres://postgres:ci-only@localhost:5432/postgres
+          # The run without a network needs a right that this machine may not give.
+          NAVMAP_CHECKED_ELSEWHERE: T9
+      # Pictures of the page, to be looked at by a person. OpenStreetMap data only.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-page
+          path: data/accept/*.png
+          retention-days: 14

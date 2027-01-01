@@ -6,4 +6,8 @@ The future proposals already listed in the requirements (motorcycle-specific nav
 
 ## Items
 
-No items recorded yet.
+| Date | Item | Raised by |
+| --- | --- | --- |
+| 2027-01-01 | Ship one open font with the web map, so that the number of street names it shows does not depend on the device's own font. Found in milestone 2 | Engineering |
+| 2027-01-01 | Fix every downloaded build tool by checksum: Python packages with their dependencies, GitHub Actions and the test database image are fixed by version only. Found by the review of milestone 2 | Engineering |
+| 2027-01-01 | Rank every match in the live page's place search, as the static page does, so that both give the same list for very common words. Found by the review of milestone 2 | Engineering |

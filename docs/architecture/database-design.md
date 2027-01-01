@@ -20,6 +20,7 @@
 | Role | Can do |
 | --- | --- |
 | Owner, one per database | Owns the tables and runs migrations. Services never use it |
+| `import` (OpenStreetMap only) | Loads extracts. The services cannot write this database |
 | `app` | Everyday reads and writes. Cannot read the audit log, write a state, or change a setting, plan or price directly |
 | `state` (platform only) | The only service role that can write the state of a unit or P-number. Used by the state service in M5 |
 
@@ -78,12 +79,13 @@ Every row disappears with the account.
 
 ## OpenStreetMap database
 
-`osm.extract` records each import. Roads, places, buildings and addresses belong to an extract, and one extract per area is current, so a failed import leaves the previous one in use.
+`osm.extract` records each import and its counts. Roads, places, buildings and addresses belong to an extract, and one extract per area is current. An import is one transaction, so a failed one leaves the previous data in use. It removes the older extract of the area when it succeeds.
 
 ## Choices to know about
 
-- **P-numbers of deleted people stay** in `place.p_number`, retired and with no link to the person. Without this, the same number could be issued to somebody else. The legal review (gate G8) should confirm it.
-- **The audit log keeps the account identifier** of a deleted person, which then points to nothing. It keeps only the network part of an internet address.
+- **P-numbers of deleted people stay** in `place.p_number`, retired. That table has no link to the person. Without this, the same number could be issued to somebody else.
+- **The audit log can still connect a deleted account to its home.** It keeps the account's identifier, and the events written by the deletion name the P-number and unit by their row ids. Only administrators can read it. It keeps only the network part of an internet address.
+- **The legal review (gate G8)** should confirm both points above, and how long the audit log is kept.
 - **Free text in an audit reason** is cleaned of email addresses, P-numbers and long digit runs. A person's name cannot be detected, so the admin screens must warn about it (M10).
 - **Payment records survive deletion** without a person. How long they are kept depends on the law of each country.
 - **Grace period per plan:** the requirements ask for it per country and per plan. Settings are per country only so far; M7 adds the plan.

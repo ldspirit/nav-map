@@ -1,0 +1,26 @@
+{
+  "note": "What a person types, and the place that must come first. Positions are those of OpenStreetMap on 1 January 2026, not a survey. The airport is its terminal.",
+  "landmarks": [
+    {"query": "aéroport international", "name": "Aéroport International de Ouagadougou", "at": [-1.5139, 12.3551]},
+    {"query": "université ki-zerbo", "name": "Université Joseph Ki-Zerbo", "at": [-1.5021, 12.3780]},
+    {"query": "yalgado", "name": "CHU Yalgado Ouédraogo", "at": [-1.5061, 12.3835]},
+    {"query": "stade du 4 août", "name": "Stade du 4 Août", "at": [-1.5535, 12.3678]},
+    {"query": "grand marché", "name": "Grand Marché", "at": [-1.5235, 12.3683]},
+    {"query": "cathédrale", "name": "Cathédrale de l'Immaculée-Conception", "at": [-1.5269, 12.3620]},
+    {"query": "musée national", "name": "Musée National", "at": [-1.4732, 12.3757]},
+    {"query": "mémorial thomas sankara", "name": "Mémorial Thomas Sankara", "at": [-1.5079, 12.3769]},
+    {"query": "héros nationaux", "name": "Monument aux héros nationaux", "at": [-1.5026, 12.3122]},
+    {"query": "marché gounghin", "name": "Marché de Gounghin", "at": [-1.5460, 12.3565]},
+    {"query": "marché nioko 2", "name": "Marché de Nioko 2", "at": [-1.4418, 12.4018]},
+    {"query": "gare de ouagadougou", "name": "Gare de Ouagadougou", "at": [-1.5266, 12.3736]},
+    {"query": "palais de kosyam", "name": "Palais de Kosyam", "at": [-1.5027, 12.2927]},
+    {"query": "blaise compaoré", "name": "Hôpital National Blaise Compaoré", "at": [-1.5373, 12.2629]},
+    {"query": "charles de gaulle", "name": "Hôpital pédiatrique Charles de Gaulle", "at": [-1.4715, 12.3748]},
+    {"query": "universite thomas sankara", "name": "Université Thomas Sankara", "at": [-1.3511, 12.4683]},
+    {"query": "lycee zinda", "name": "Lycée Philippe Zinda Kaboré", "at": [-1.5187, 12.3744]},
+    {"query": "MAIRIE DE BASKUY", "name": "Mairie de Baskuy", "at": [-1.5140, 12.3574]},
+    {"query": "village artisanal", "name": "Village artisanal", "at": [-1.4913, 12.3480]},
+    {"query": "place naaba koom", "name": "Place Naaba Koom", "at": [-1.5263, 12.3730]}
+  ],
+  "bobo_dioulasso": [-4.2979, 11.1771]
+}

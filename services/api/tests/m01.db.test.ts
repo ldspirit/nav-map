@@ -76,7 +76,7 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
     test("T2 each role is refused by the other database, and nothing links the two", async () => {
       for (const [kind, other, roles] of [
         ["platform", "osm", ["owner", "app", "state"]],
-        ["osm", "platform", ["owner", "app"]],
+        ["osm", "platform", ["owner", "app", "import"]],
       ] as const) {
         for (const role of roles) {
           await (await connect(urlFor(kind, role))).end();
@@ -162,6 +162,8 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
       const occupancy = await occupy(account, unitId, "P1000001");
       await occupy(account, shared, "P1000002");
       await occupy(neighbour, shared, "P1000003");
+      await occupy(account, shared, "P1000004");
+      await admin.query("update place.p_number set state = 'retired', state_changed_at = '2021-01-01' where value = 'P1000004'");
 
       const plan = await one("insert into billing.plan (code, kind) values ('t4', 'family') returning id");
       const payer = await one(
@@ -191,10 +193,14 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
         if (name !== "ops.audit_event") expect(text, name).not.toContain(account);
       }
 
+      await admin.query("insert into person.account (email) values ('other@example.test')");
       // The freed P-number cannot go to somebody else, nor can a living neighbour's.
       for (const sql of [
         `insert into person.occupancy (account_id, property_id, p_number) values ('${neighbour}', '${propertyId}', 'P1000001')`,
         `update person.occupancy set p_number = 'P1000001' where account_id = '${neighbour}'`,
+        `insert into person.occupancy (account_id, property_id, p_number) values ('${neighbour}', '${propertyId}', 'P1000004')`,
+        `update person.occupancy set account_id = (select id from person.account where email = 'other@example.test')
+          where account_id = '${neighbour}'`,
       ]) {
         await expect(app.query(sql), sql).rejects.toThrow("never given to another person");
       }
@@ -210,6 +216,9 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
         { action: "p_number.state", before: "active", after: "retired" },
         { action: "unit.state", before: "active", after: "inactive" },
       ]);
+
+      // The number that was already retired keeps its date, and nobody else can receive it.
+      expect(await one("select state_changed_at < '2021-01-03' from place.p_number where value = 'P1000004'")).toBe(true);
 
       expect(await one("select count(*) from place.property where id = $1", [propertyId])).toBe("1");
       expect(await one("select number from place.address_number where id = $1", [numberId])).toBe(7);
@@ -236,6 +245,12 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
         expect(JSON.stringify(event).toLowerCase()).not.toContain(secret.toLowerCase());
       }
 
+      // A wrong value in a field that is shown in clear is cleaned too.
+      const wrong = (await app.query(
+        "select ops.write_audit('system', null, 'unit.state', 'unit', null, null, null, $1) as id",
+        [{ state: "P4821375" }])).rows[0].id;
+      expect((await admin.query("select after_value from ops.audit_event where id = $1", [wrong])).rows[0].after_value)
+        .toEqual({ state: "[redacted]" });
       // The remaining fields refuse anything that is not a row id or a plain name.
       const write = (action: string, entity: string, ref: string | null) =>
         app.query("select ops.write_audit('system', null, $1, $2, $3, null, null, null)", [action, entity, ref]);
@@ -321,7 +336,10 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
       for (const migrate of [migrateDown, migrateUp]) {
         await expect(migrate("platform", urlFor("platform", "owner"), "testing")).rejects.toThrow(WrongDatabaseError);
       }
-      await admin.query("update ops.environment set name = 'testing'");
+      // A first migration that stopped before writing the marker can simply be run again.
+      await admin.query("delete from ops.environment");
+      await migrateUp("platform", urlFor("platform", "owner"), "testing");
+      expect(await one("select name || ' ' || kind from ops.environment")).toBe("testing platform");
     });
   });
 });

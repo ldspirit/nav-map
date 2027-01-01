@@ -8,7 +8,7 @@ This repository is the only repository for the new build. No code is reused from
 
 - **Functional requirements:** Revision 3.2, frozen baseline.
 - **Technical architecture:** Version 1.0, conditionally approved on 28 November 2026.
-- **Current phase:** technical spike (proof of concept). Nothing in the architecture has been independently tested yet.
+- **Current phase:** building Version 1.0, milestone by milestone ([roadmap](docs/roadmap-v1.md)). What has been tested is in [docs/journal/](docs/journal/).
 
 ## Documentation
 
@@ -18,6 +18,7 @@ This repository is the only repository for the new build. No code is reused from
 | Backlog of future improvements | [docs/requirements/backlog.md](docs/requirements/backlog.md) |
 | Technical architecture, Version 1.0 | [docs/architecture/architecture-v1.0.md](docs/architecture/architecture-v1.0.md) |
 | Database design | [docs/architecture/database-design.md](docs/architecture/database-design.md) |
+| Map pipeline and phone page | [docs/architecture/map-pipeline.md](docs/architecture/map-pipeline.md) |
 | Architecture decision records | [docs/adr/](docs/adr/) |
 | Version 1.0 roadmap | [docs/roadmap-v1.md](docs/roadmap-v1.md) |
 | Technical spike plan | [docs/spike/plan.md](docs/spike/plan.md) |
@@ -25,15 +26,20 @@ This repository is the only repository for the new build. No code is reused from
 
 ## Working on it
 
-Needs Linux, `uv` and, for the database tests, PostgreSQL with PostGIS. Everything else is installed inside the project.
+Needs Linux and `uv`. Everything else is installed inside the project.
 
 ```bash
 scripts/setup.sh          # install the pinned packages into .venv and node_modules
+scripts/get-test-database.sh   # PostgreSQL with PostGIS for the database tests, 355 MB
+
 scripts/accept.sh M1      # run the tests of milestone 1
 scripts/accept.sh M1 T3   # run one acceptance test
+scripts/accept.sh M2      # milestone 2; the first run downloads 81 MB of map data
+
+scripts/with-test-database.sh scripts/accept.sh M2   # the same, with a throwaway database
 ```
 
-The database tests need `NAVMAP_TEST_ADMIN_URL`, an administrator address of a PostgreSQL server used only for tests. They drop and recreate the two `navmap_*_testing` databases.
+The database tests need `NAVMAP_TEST_ADMIN_URL`, an administrator address of a PostgreSQL server used only for tests, and `with-test-database.sh` sets it. They drop and recreate the two `navmap_*_testing` databases. The browser test of milestone 2 needs Chrome. Exit code 3 means that a test was blocked because something like this is missing.
 
 ## Rules for this repository
 

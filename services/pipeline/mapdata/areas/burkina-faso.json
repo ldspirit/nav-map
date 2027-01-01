@@ -1,0 +1,14 @@
+{
+  "environments": ["development", "testing", "production"],
+  "source_url": "https://download.geofabrik.de/africa/burkina-faso-latest.osm.pbf",
+  "instruction_language": "fr-FR",
+  "pack": {
+    "name": "ouagadougou",
+    "title": "Ouagadougou",
+    "bounds": [-1.72, 12.22, -1.33, 12.52],
+    "center": [-1.5197, 12.3714],
+    "samples": ["aéroport international", "université ki-zerbo", "yalgado", "stade du 4 août", "grand marché",
+      "cathédrale", "musée national", "mémorial thomas sankara", "héros nationaux", "marché gounghin",
+      "marché nioko 2", "gare de ouagadougou"]
+  }
+}

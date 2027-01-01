@@ -30,3 +30,4 @@ keys.txt
 .idea/
 .vscode/
 .DS_Store
+*.stackdump
