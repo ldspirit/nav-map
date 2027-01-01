@@ -15,15 +15,15 @@
 | --- | --- | --- |
 | 1 | Building outlines of the district are loaded, each with its source, licence and date | `footprints.py` |
 | 2 | Outlines without a property are put into candidate compounds, each with a confidence | `compounds.py` |
-| 3 | Roads of the current OpenStreetMap extract form streets. Stored streets are found again by their way numbers | `streets.py`, `osmdata.py` |
+| 3 | Roads of the current OpenStreetMap extract form streets. Stored streets are found again by their way numbers, and the houses that have numbers show how they lie on today's road | `streets.py`, `alignment.py`, `osmdata.py` |
 | 4 | Each candidate above the country's threshold goes to its nearest street. The others stay without a number | `job.py` |
 | 5 | Streets that have house numbers in OpenStreetMap are left out and listed | `job.py` |
 | 6 | New streets get a start, direction, type and name, and their properties are numbered. Later properties follow the rules of ADR 0013 | `naming.py`, `numbering.py` |
 | 7 | Every case that the rules leave open becomes a task for an administrator | `place.review_task` |
 
-- The run reads the OpenStreetMap database and writes the platform database. Nothing is copied from the first to the second: a street refers to its roads by way number.
+- The run reads the OpenStreetMap database and writes the platform database. No OpenStreetMap row, line, name or building is copied: a street refers to its roads by way number. What is stored about the road is calculated from it: the point where numbering starts, a point for the label, and the distance of each house.
 - It prints counts, never a name or a number.
-- The same input gives the same names and numbers. A second run changes nothing.
+- The same input gives the same names, numbers and preview files. A second run changes nothing.
 - Two settings per country decide what is numbered: `compound_confidence` and `street_attach_distance`. They have no default, so a run without them stops.
 
 ## Building outlines
@@ -42,14 +42,15 @@ Google Open Buildings, version 3, taken under CC BY 4.0. The area file names the
 
 The three values in the middle are measured, not chosen: the share of such groups that were exactly one real compound in the sample of walled compounds ([data quality](../spike/data-quality.md)). A road or a wall between two buildings always separates them.
 
-A building that is loaded later joins a stored property when it is less than 1 m from it with no road or wall between. Otherwise it forms a new candidate. Stored properties are never grouped again.
+A building that is loaded later joins a stored property when it is less than 1 m from it with no road or wall between, and the two together are not too large for one compound. Inside one wall the size does not matter. Otherwise it forms a new candidate. Stored properties are never grouped again. Before a property receives its number, its confidence is calculated again from the buildings that stand there by then, and the lower value counts.
 
 A group is a **candidate**. It is not a parcel, and nothing in the product may say so until people have checked samples (roadmap, M4 T10).
 
 ## What the database enforces
 
 - One property per street, number and letter, for ever, also after a number is withdrawn.
-- No change of a stored number, or of a street's name, type or direction.
+- No change of a stored number, of the point, side and distance it was measured with, or of a street's name, type, start or direction. A withdrawn number stays withdrawn.
+- No new unit at a property that was merged into another one.
 - A merge, split, correction or withdrawal goes through a function that writes the audit event (ADR 0013).
 - `place.public_house_number` is the only view for anything public. It holds the numbers of properties where somebody's address is active or in its grace period. A reserved number is not in it.
 - One record per object of a dataset, so loading a file twice adds nothing.
@@ -61,7 +62,7 @@ A group is a **candidate**. It is not a parcel, and nothing in the product may s
 - The server listens on this machine's own address and answers only under this machine's names.
 - The test-data label is part of the page, above the map and across it. No button hides it. The server does not start with files that lack the label.
 - Generated data and OpenStreetMap roads are in separate files. The page draws them together by way number (ADR 0008).
-- The public map page of milestone 2 has no part in it. A test searches that page and every committed file for the generated addresses.
+- The public map page of milestone 2 has no part in it. A test searches that page and every committed file for the generated addresses and for the positions of the properties.
 - The export has two lists per district for the check by a person: 50 compounds and 50 entrances, chosen at random and always the same. The answers go into the last columns, and `python -m addressing rates <list>` gives the error rate with its margin. The first column opens the property in the preview.
 
 ## Limits

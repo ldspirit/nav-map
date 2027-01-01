@@ -23,7 +23,7 @@ export function buildPreviewServer(exportFolder: string, packFolder: string): Fa
   onlyThisMachine(app, { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" });
   serveFiles(app, {
     "/": join(PUBLIC, "index.html"),
-    ...Object.fromEntries(["page.css", "page.js", "overlay.js"].map((name) => [`/${name}`, join(PUBLIC, name)])),
+    ...Object.fromEntries(["page.css", "page.js", "layers.js", "overlay.js"].map((name) => [`/${name}`, join(PUBLIC, name)])),
     "/style.js": join(MAP_PAGE, "style.js"),
     ...Object.fromEntries(VENDOR_FILES.map((name) => [`/vendor/${name}`, join(VENDOR, name)])),
     ...data,

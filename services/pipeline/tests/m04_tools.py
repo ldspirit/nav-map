@@ -151,6 +151,10 @@ class Town:
         assert len(found) == 1, (house, found)
         return found[0][0]
 
+    def footprint(self, house: str):
+        return self.sql("select f.id from place.footprint f join place.provenance v on v.id = f.provenance_id"
+                        " where v.source_ref like %s", f"%:{house}:%")[0][0]
+
     def address(self, house: str) -> tuple | None:
         """(number with letter, street name as shown, side) of a building's property, or None."""
         found = self.sql(

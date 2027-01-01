@@ -138,13 +138,16 @@ def assign_infill(existing: Sequence[Assignment], new: Located) -> Assignment:
         raise NumberingError(f"{new.property_id}: unknown side {new.side!r}")
     if any(a.property_id == new.property_id for a in existing):
         raise NumberingError(f"{new.property_id}: already numbered")
+    # The government may have given a number of the other parity, so both sides are looked at.
+    taken = {(a.number, a.suffix) for a in existing}
     same_side = [a for a in existing if a.side == new.side]
     lower = [a for a in same_side if a.chainage_m <= new.chainage_m]
     if lower and len(lower) < len(same_side):  # between two numbered properties
         neighbour = max(lower, key=lambda a: (a.chainage_m, a.number, a.suffix))
-        used = {a.suffix for a in same_side if a.number == neighbour.number}
+        if neighbour.number % 2 != _PARITY[new.side]:
+            raise NumberingError(f"{new.property_id}: its neighbour {neighbour.number} is on the wrong side")
         for letter in _SUFFIXES:
-            if letter not in used:
+            if (neighbour.number, letter) not in taken:
                 return Assignment(new.property_id, neighbour.number, letter, new.side, new.chainage_m)
         raise NumberingError(f"{new.property_id}: no letter left for number {neighbour.number}",
                              "suffixes_used_up")
@@ -156,10 +159,14 @@ def assign_infill(existing: Sequence[Assignment], new: Located) -> Assignment:
     number = max(own + 1, facing - 1)
     if number % 2 != _PARITY[new.side]:
         number += 1
-    if same_side and not lower:  # before the first number of its side
+    before_first = same_side and not lower
+    if before_first:
         first = min(a.number for a in same_side)
         if number >= first:
-            number = first - 2
+            number = first - 1 if (first - 1) % 2 == _PARITY[new.side] else first - 2
+    while (number, "") in taken:
+        number += -2 if before_first else 2
+    if before_first:
         if number < 1:
             raise NumberingError(
                 f"{new.property_id}: before number {first}, the first one on the {new.side} side; "

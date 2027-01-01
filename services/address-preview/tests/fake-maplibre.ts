@@ -3,7 +3,7 @@ type Handler = (event: unknown) => void;
 type Collection = { features: { properties: Record<string, unknown>; geometry: { coordinates: unknown } }[] };
 
 export class Map {
-  readonly options: { style: { layers: { id: string }[] } };
+  readonly options: { style: { layers: { id: string }[]; sources: Record<string, { data?: Collection }> } };
   readonly layers: string[];
   readonly data: Record<string, Collection> = {};
   readonly filters: Record<string, unknown> = {};
@@ -14,6 +14,7 @@ export class Map {
   constructor(options: Map["options"]) {
     this.options = options;
     this.layers = options.style.layers.map((layer) => layer.id);
+    for (const [id, { data }] of Object.entries(options.style.sources)) if (data) this.data[id] = data;
     setTimeout(() => this.#handlers["load"]?.({}));
   }
   on(event: string, layer: string | Handler, handler?: Handler) {
@@ -21,11 +22,9 @@ export class Map {
   }
   click(layer: string, index: number) { this.#handlers[`click ${layer}`]!({ features: [{ properties: { index } }] }); }
   addControl() {}
-  addSource(id: string, source: { data: Collection }) { this.data[id] = source.data; }
-  getSource(id: string) { return { setData: (data: Collection) => { this.data[id] = data; } }; }
-  addLayer(layer: { id: string }, before: string) {
-    if (!this.layers.includes(before)) throw new Error(`no layer ${before}`);
-    this.layers.splice(this.layers.indexOf(before), 0, layer.id);
+  getSource(id: string) {
+    if (!this.data[id]) throw new Error(`no source ${id}`);
+    return { setData: (data: Collection) => { this.data[id] = data; } };
   }
   setFilter(layer: string, filter: unknown) {
     if (!this.layers.includes(layer)) throw new Error(`no layer ${layer}`);

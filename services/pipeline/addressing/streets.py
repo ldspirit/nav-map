@@ -311,20 +311,6 @@ def orient(street: StreetLine) -> None:
     street.direction = NORTH_TO_SOUTH if north_south else EAST_TO_WEST
 
 
-def start_at(street: StreetLine, start: Point, direction: str) -> float:
-    """Turns a street that is already stored so that it begins at the end nearer to its stored
-    start. Returns how far along the line the stored start lies: more than zero when the road
-    has grown before it."""
-    point = ShapelyPoint(start)
-    if street.closed:
-        orient(street)
-    elif point.distance(ShapelyPoint(street.backbone[-1])) < point.distance(
-            ShapelyPoint(street.backbone[0])):
-        street.turn_round()
-    street.direction = direction
-    return LineString(street.backbone).project(point)
-
-
 def bends(line: Sequence[Point]) -> list[float]:
     """Signed turns in degrees between successive stretches of STEP_M along the line."""
     shape = LineString(line)

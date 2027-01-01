@@ -100,7 +100,11 @@ def main() -> int:
         for district in ([area.district(args.district)] if args.district else area.districts):
             print(json.dumps(run_district(platform, osm, environment, area, district, extracted).as_dict()))
         return 0
-    except (AddressingError, FootprintError, OSError, psycopg.Error) as error:
+    except psycopg.Error as error:
+        # The rest of such a message can show the row, with a name or a number.
+        print(f"ERROR: {error.diag.message_primary or str(error).splitlines()[0]}", file=sys.stderr)
+        return 1
+    except (AddressingError, FootprintError, OSError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

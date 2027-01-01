@@ -54,6 +54,15 @@ test("T11 both districts show names and numbers under the test-data label", asyn
       await page.goto("about:blank");
       await page.goto(`${site}/#${key}`);
       await page.waitForSelector(`body[data-district="${key}"]`);
+      await page.evaluate(async () => {
+        const map = (globalThis as any).previewmap;
+        const quiet = new Promise((resolve) => map.once("idle", resolve)); // everything loaded, drawn and placed
+        map.triggerRepaint();
+        await quiet;
+      });
+      const opened = await page.evaluate(drawn);
+      console.log(`RECORD ${key} as it opens at ${width} x ${height}: ${JSON.stringify(opened)}`);
+      expect(opened.names).toBeGreaterThanOrEqual(2);
       await page.evaluate(async ([lon, lat]) => {
         const map = (globalThis as any).previewmap;
         map.jumpTo({ center: [lon, lat], zoom: 17.5 });

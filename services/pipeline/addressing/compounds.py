@@ -47,6 +47,11 @@ class Rules:
             return self.oversize
         return next(value for least, value in self.isolated if margin_m >= least)
 
+    def spaced(self, area_m2: float, margin_m: float) -> tuple[str, float]:
+        """Kind and confidence of a group that no wall confirms."""
+        kind = OVERSIZE if area_m2 > self.largest_m2 else SPACING
+        return kind, self.confidence(kind, margin_m)
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -101,12 +106,21 @@ def _inside(areas: Sequence[Polygon], points) -> np.ndarray:
     return which
 
 
+def spread(array: np.ndarray, tree: STRtree, members: Sequence[int], rules: Rules) -> tuple[float, float]:
+    """The area that a group of outlines covers, and the distance to the nearest outline outside it."""
+    union, inside = shapely.union_all(array[list(members)]), set(members)
+    around = [j for j in tree.query(union, "dwithin", rules.look_m).tolist() if j not in inside]
+    margin = min([rules.look_m, *shapely.distance(union, array[around]).tolist()]) if around else rules.look_m
+    return float(union.convex_hull.area), float(margin)
+
+
 def group(shapes: Sequence[Polygon], roads: Sequence[LineString], walls: Sequence[LineString],
           rules: Rules = Rules(), owner: Sequence[Hashable | None] | None = None) -> list[Candidate]:
     """Puts the outlines that have no property yet into candidates.
 
     `owner` names the property of each outline that already has one. Those are never
-    regrouped. New outlines next to one of them, with no road or wall between, join it.
+    regrouped. A new group next to one of them, with no road or wall between, joins it, unless
+    the two together are too large for one compound.
     """
     count = len(shapes)
     owner = list(owner) if owner is not None else [None] * count
@@ -155,19 +169,27 @@ def group(shapes: Sequence[Polygon], roads: Sequence[LineString], walls: Sequenc
     for i in range(count):
         if owner[i] is None:
             clusters[sets.root(i)].append(i)
+    owned: dict[Hashable, list[int]] = defaultdict(list)
+    for i in range(count):
+        if owner[i] is not None:
+            owned[owner[i]].append(i)
     candidates = []
-    for members in clusters.values():
-        union = shapely.union_all(array[members])
-        around = [j for j in tree.query(union, "dwithin", rules.look_m).tolist() if j not in set(members)]
-        margin = min([rules.look_m, *shapely.distance(union, array[around]).tolist()]) if around else rules.look_m
-        area = float(union.convex_hull.area)
+    for members in sorted(clusters.values()):
+        area, margin = spread(array, tree, members, rules)
         walled = yard[members[0]] >= 0
-        kind = WALLED if walled else OVERSIZE if area > rules.largest_m2 else SPACING
+        kind, confidence = (WALLED, rules.walled) if walled else rules.spaced(area, margin)
+        union = shapely.union_all(array[members])
         beside = sorted({j for i in members for j in near_owned.get(i, [])},
-                        key=lambda j: (float(union.distance(array[j])), str(owner[j])))
-        candidates.append(Candidate(tuple(members), kind, round(float(margin), 2), round(area, 1),
-                                    rules.confidence(kind, margin), owner[beside[0]] if beside else None))
-    return sorted(candidates, key=lambda c: c.members)
+                        key=lambda j: (float(union.distance(array[j])), j))
+        joins = owner[beside[0]] if beside else None
+        if joins is not None:
+            together = owned[joins] + members
+            if walled or spread(array, tree, together, rules)[0] <= rules.largest_m2:
+                owned[joins] = together
+            else:  # one group too large for a compound, as if all of it had arrived at once
+                joins, kind, confidence = None, OVERSIZE, rules.oversize
+        candidates.append(Candidate(tuple(members), kind, round(margin, 2), round(area, 1), confidence, joins))
+    return candidates
 
 
 @dataclass(frozen=True)

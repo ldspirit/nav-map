@@ -87,9 +87,31 @@ def test_properties_that_exist_are_never_regrouped():
     assert group(shapes[:2], ROADS, [], owner=["P1", "P2"]) == []
 
 
+def test_later_buildings_join_only_while_the_whole_is_small_enough():
+    row = [house(18.5 + 8.5 * i, 10, 8, 25) for i in range(20)]  # roofs that touch, 170 m long
+    (held,) = group([house(10, 10), *row], [], [], owner=["P1", *[None] * 20])
+    assert held.joins is None and held.kind == OVERSIZE and held.confidence == 0.02
+    # Two groups that fit one by one, but not both.
+    near, far = [house(18.5 + 8.5 * i, 10, 8, 40) for i in range(3)], [house(1.5 - 8.5 * i, 10, 8, 40) for i in range(3)]
+    found = group([house(10, 10), *near, *far], [], [], owner=["P1", *[None] * 6])
+    assert [c.joins for c in found] == ["P1", None] and found[1].kind == OVERSIZE
+    # Inside one wall they are one compound, whatever their size.
+    wall = LineString([(5, 5), (62, 5), (62, 52), (5, 52), (5, 5)])
+    far_apart = [house(10, 10, 8, 35), house(50, 10, 8, 35)]  # 48 m by 35 m together
+    assert [c.joins for c in group(far_apart, [], [wall], owner=["P1", None])] == ["P1"]
+    assert [c.joins for c in group(far_apart, [], [], owner=["P1", None])] == [None]
+    # A wall between two buildings that nearly touch keeps a later one out.
+    wall = LineString([(18.25, 0), (18.25, 40)])
+    assert [c.joins for c in group([house(10, 10), house(18.5, 10)], [], [wall], owner=["P1", None])] == [None]
+
+
 def test_the_result_does_not_depend_on_chance():
     shapes = [house(10 + 9 * (i % 9), 10 + 9 * (i // 9), 8, 8) for i in range(36)]
     assert group(shapes, ROADS, []) == group(shapes, ROADS, [])
+    # A new building that touches two properties: their random ids do not decide.
+    between = [house(10, 10), house(18, 10), house(26, 10)]
+    for first, second in (("a", "b"), ("b", "a")):
+        assert [c.joins for c in group(between, [], [], owner=[first, None, second])] == [first]
 
 
 def test_grouping_is_measured_against_walled_compounds():

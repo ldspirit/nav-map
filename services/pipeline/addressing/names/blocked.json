@@ -2,7 +2,7 @@
   "about": "Words that a generated or proposed street name must not contain. Compared without accents or capitals. 'words' must equal a whole word of the name, also in the plural; 'stems' are the beginning of a word. Local languages are not covered yet: that needs a native speaker (backlog).",
   "fr": {
     "words": [
-      "demon", "diable", "enfer", "mort", "morte", "mourir", "deces", "deuil", "cadavre", "cercueil",
+      "demon", "diable", "malin", "enfer", "mort", "morte", "mourir", "deces", "deuil", "cadavre", "cercueil",
       "tombe", "tombeau", "cimetiere", "tuer", "tueur", "tueuse", "crime", "criminel", "sang", "sanglant",
       "guerre", "bataille", "combat", "arme", "fusil", "bombe", "violence", "violent", "viol", "haine",
       "peur", "terreur", "horreur", "malheur", "maudit", "mal", "mauvais", "mechant", "cruel", "triste",

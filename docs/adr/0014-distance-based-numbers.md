@@ -9,7 +9,7 @@
 The requirements describe numbers in sequence: of 100 properties on a street, the 57th has number 57. Milestone 4 builds that. Its measurements ([data quality](../spike/data-quality.md)) show two things that were not known when it was decided:
 
 - Building outlines show about one compound in three correctly. With numbers in sequence, one wrong compound moves every number after it. When the same buildings were grouped in two slightly different ways, 23 % of them kept their address in Gounghin and 43 % in Nioko 2.
-- The door numbers that exist in Ouagadougou today are distances in metres, as far as the small sample shows (28 of 29 pairs of doors).
+- The door numbers that exist in Ouagadougou today may be distances in metres. The evidence is thin: it is clear on **one** street with eight doors. Three other streets have two doors each: one pair fits, one does not, and on one the doors are too close together to compare. This is a reason to ask the Commune, not a proof.
 
 ## Proposal
 
@@ -24,7 +24,7 @@ Everything else in ADR 0013 stays: how streets are formed, where they start, nam
 | What a number says | The position in the row | "57" is 57 m from the start, which helps to find it offline |
 | Houses that face each other | Neighbouring numbers, such as 57 and 58 | Close numbers, such as 57 and 60 |
 | Length of numbers | Short | Longer: three digits from 100 m, four from 1 km |
-| Existing numbers in Ouagadougou | Another system | The same system, as far as measured |
+| Existing numbers in Ouagadougou | Another system on the one street that shows a system | The same system on that street. Unknown elsewhere |
 
 ## Conditions and consequences
 
@@ -33,4 +33,4 @@ Everything else in ADR 0013 stays: how streets are formed, where they start, nam
 - **It must be decided before the first permanent number.** Afterwards it is not possible, because numbers never change.
 - It does not solve the recognition of compounds. It limits the damage of an error to one property.
 - A street that grows before its start has the same difficulty in both systems: nothing is lower than 1.
-- The sample of existing numbers is small: 29 pairs of doors on four streets, from OpenStreetMap. The Commune of Ouagadougou should confirm its method.
+- The first reason, the damage done by a wrong compound, is measured on 33,938 buildings and stands on its own. The second, the existing door numbers, does not: 27 of the 29 pairs of doors that were compared are on one street. The Commune of Ouagadougou should be asked for its method before the decision.

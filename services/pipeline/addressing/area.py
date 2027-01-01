@@ -12,7 +12,6 @@ AREAS = Path(__file__).parent / "areas"
 Bounds = tuple[float, float, float, float]  # west, south, east, north
 
 ROAD_REACH_M = 2000.0  # roads this far round a district are read, so that its streets are whole
-NAME_REACH_M = 8000.0  # street names are read further: one must be unique within 5 km of a street
 
 
 class AddressingError(Exception):

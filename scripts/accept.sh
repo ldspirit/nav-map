@@ -93,12 +93,14 @@ if [ "$milestone" = M4 ]; then
     # The public page and its map, as the last run of milestone 2 left them.
     [ ! -d data/accept/static-page ] || export NAVMAP_TEST_PAGE="$NAVMAP_ROOT/data/accept/static-page"
     echo "== Acceptance tests on the two districts"
-    pytests "$out/districts.log" tests/test_m04_acceptance.py "${select[@]}" ;;
+    # Plain asserts: the log of a CI run is public, and a failing comparison would print addresses.
+    pytests "$out/districts.log" tests/test_m04_acceptance.py --assert=plain "${select[@]}" ;;
   esac
   case "$only" in "" | T11)
     step "T11, the preview's server and page" vitest services/address-preview
     if [ -f "$out/preview/preview.json" ] && [ -f data/accept/pack-folder ]; then
       NAVMAP_TEST_PACK="$(cat data/accept/pack-folder)"; export NAVMAP_TEST_PACK
+      step "T11, room for names and numbers" vitest services/address-preview --config vitest.labels.config.ts
       if reason="$(in_folder services/map-page node tests/browser.ts 2>&1)"; then
         step "T11, in a browser" vitest services/address-preview --config vitest.browser.config.ts
       else

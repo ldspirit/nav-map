@@ -1,7 +1,9 @@
 """Milestone 4 on the two real districts: T3, T5, T6, T8, T9 and the data half of T11.
 
 Reserved numbers and generated names are private, and the log of a CI run of this repository
-is public. So these tests compare and print counts only. A failing one never shows an address.
+is public. So these tests compare and print counts only, and accept.sh runs them with plain
+asserts, which do not print the values that were compared. An error of the database is cut to
+its first sentence: the rest can show a row.
 """
 
 from __future__ import annotations
@@ -16,16 +18,20 @@ from pathlib import Path
 
 import numpy as np
 import psycopg
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import shapely
 from shapely import STRtree
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, MultiLineString, Point
+from shapely.ops import linemerge
 
 from addressing.area import load_area
 from addressing.footprints import read
 from addressing.naming import key, language, refused
 from addressing.preview import LABEL, export_preview
 from addressing.streets import GROUPS
+from mapdata.pack import sha256
 from m04_tools import (ADMIN, TEST_ATTACH_M, TEST_CONFIDENCE, TO_METRES, change_settings, fresh_databases, load_extract,
                        run_districts)
 
@@ -58,8 +64,8 @@ def metres(wkb) -> LineString:
 class World:
     """The two districts, numbered in fresh databases."""
 
-    def __init__(self, work: Path, extract: Path) -> None:
-        self.work, self.buildings = work, Path(os.environ["NAVMAP_TEST_BUILDINGS"])
+    def __init__(self, work: Path, extract: Path, buildings: Path | None = None) -> None:
+        self.work, self.buildings = work, buildings or Path(os.environ["NAVMAP_TEST_BUILDINGS"])
         self.urls = fresh_databases()
         self.platform, self.osm = self.urls["platformAdmin"], self.urls["osmAdmin"]
         load_extract(self.urls, extract, work)
@@ -67,7 +73,20 @@ class World:
         self.summaries = self.run()
 
     def run(self) -> dict[str, dict]:
-        return {name: summary.as_dict() for name, summary in run_districts(self.urls, self.buildings).items()}
+        try:
+            return {name: summary.as_dict() for name, summary in run_districts(self.urls, self.buildings).items()}
+        except psycopg.Error as error:
+            problem = error.diag.message_primary
+        raise RuntimeError(problem)
+
+    def export(self, folder: str) -> dict[str, str]:
+        """The checksum of every file of the preview, without the time it was made."""
+        out = self.work / folder
+        export_preview(self.urls["platformApp"], self.urls["app"], "testing", AREA, out)
+        about = json.loads((out / "preview.json").read_text())
+        del about["created_at"]
+        (out / "preview.json").write_text(json.dumps(about))
+        return {path.name: sha256(path) for path in sorted(out.iterdir())}
 
     def addresses(self) -> dict[str, tuple]:
         """Every building that has a house number, by its name in the dataset."""
@@ -81,7 +100,7 @@ class World:
         """What a later run must never change."""
         return {
             "numbers": dict(rows(self.platform, "select id, (street_id, property_id, number, suffix, side, distance_m,"
-                                                " superseded_at is null)::text from place.address_number")),
+                                                " superseded_at is null, measured_at)::text from place.address_number")),
             "streets": dict(rows(self.platform, "select id, (name_source, name, street_type, direction, numbering_start)::text"
                                                 " from place.street")),
             "properties": dict(rows(self.platform, "select id, (location, confidence, merged_into)::text from place.property")),
@@ -100,9 +119,9 @@ def now(work) -> World:
     """The same extract is numbered twice, each time from nothing. The second one stays."""
     extract = Path(os.environ["NAVMAP_TEST_EXTRACT"])
     before = World(work, extract)
-    first = before.addresses()
+    first, files = before.addresses(), before.export("first-time")
     world = World(work, extract)
-    world.first_time = first
+    world.first_time, world.first_files = first, files
     record("run", world.summaries)
     return world
 
@@ -143,7 +162,8 @@ def test_T5_the_same_measured_again_on_the_roads_themselves(now):
     for way, x, y, number, side, direction, start_x, start_y in rows(
             now.platform, "select s.osm_way_ids[1], st_x(p.location), st_y(p.location), n.number, n.side, s.direction,"
             " st_x(s.numbering_start), st_y(s.numbering_start) from place.address_number n join place.property p"
-            " on p.id = n.property_id join place.street s on s.id = n.street_id where cardinality(s.osm_way_ids) = 1"):
+            " on p.id = n.property_id join place.street s on s.id = n.street_id where cardinality(s.osm_way_ids) = 1"
+            " and st_equals(n.measured_at, p.location)"):
         places[way, direction, start_x, start_y].append((Point(TO_METRES(x, y)), number, side))
     streets = numbers = wrong_start = wrong_side = falling = corners = 0
     for (way, direction, *start), houses in places.items():
@@ -240,27 +260,33 @@ def test_T8_streets_with_house_numbers_are_left_alone_and_nothing_reserved_is_pu
 
 def test_T9_generated_names(now):
     lang = language(AREA.language)
-    streets = [(lang.display(kind, name), key(name), Point(TO_METRES(lon, lat))) for kind, name, lon, lat in rows(
-        now.platform, "select street_type, name, st_x(label_point), st_y(label_point) from place.street"
-                      " where name_source = 'generated' order by id")]
+    ways = {way: metres(line) for way, line in rows(
+        now.osm, "select way_id, st_asbinary(line) from osm.road where way_id = any(%s)",
+        [way for (one,) in rows(now.platform, "select osm_way_ids from place.street") for way in one])}
+    streets = [(lang.display(kind, name), key(name), MultiLineString([ways[way] for way in one])) for kind, name, one in rows(
+        now.platform, "select street_type, name, osm_way_ids from place.street where name_source = 'generated' order by id")]
     refusals = sum(refused(name) is not None for name, *_ in streets)
     too_long = sum(len(name) > 50 for name, *_ in streets)
-    points = np.array([point for *_, point in streets])
-    close = STRtree(points).query(points, "dwithin", 5000)
-    twice = sum(i < j and streets[i][1] == streets[j][1] for i, j in zip(*map(np.ndarray.tolist, close)))
+    # From any point of a street to any point of another one, on OpenStreetMap's own lines.
+    lines = np.array([line for *_, line in streets], dtype=object)
+    twice = sum(i < j and streets[i][1] == streets[j][1]
+                for i, j in zip(*STRtree(lines).query(lines, "dwithin", 5000).tolist()))
     roads = [(key(name), metres(line)) for name, line in rows(
         now.osm, "select name, st_asbinary(line) from osm.road where name is not null"
-                 " and line && st_makeenvelope(-1.72, 12.22, -1.33, 12.52, 4326)")]
-    at_street, at_road = STRtree([line for _, line in roads]).query(points, "dwithin", 5000)
+                 " and line && st_makeenvelope(-2.0, 11.9, -1.0, 12.9, 4326)")]
+    at_street, at_road = STRtree([line for _, line in roads]).query(lines, "dwithin", 5000)
     taken = sum(streets[i][1] == roads[j][0] for i, j in zip(at_street.tolist(), at_road.tolist()))
     # The same names, types, directions and numbers when everything starts again from nothing.
     again = now.addresses()
     different = sum(now.first_time.get(ref) != address for ref, address in again.items()) + len(
         now.first_time.keys() ^ again.keys())
+    enough = len(streets) > 900
+    # Also the lists for the check by a person, line by line.
+    other_files = sum(now.first_files[name] != checksum for name, checksum in now.export("again").items())
     record("names", {"streets": len(streets), "longest": max(len(name) for name, *_ in streets),
                      "median_length": int(np.median([len(name) for name, *_ in streets])),
                      "named_roads_compared": len(roads), "buildings_compared": len(again)})
-    assert len(streets) > 900 and (refusals, too_long, twice, taken, different) == (0, 0, 0, 0, 0)
+    assert enough and (refusals, too_long, twice, taken, different, other_files) == (0, 0, 0, 0, 0, 0)
 
 
 def test_T11_the_private_export_is_labelled_and_stays_private(now):
@@ -273,7 +299,7 @@ def test_T11_the_private_export_is_labelled_and_stays_private(now):
     assert about["districts"][1]["position"] == MARK
     (west, south, east, north) = about["districts"][1]["bounds"]
     assert west < -1.458 < east and south < 12.430 < north
-    addresses, names = set(), set()
+    addresses, names, places = set(), set(), set()
     for district in about["districts"]:
         own = json.loads((out / f"own-{district['key']}.json").read_text())
         roads = json.loads((out / f"osm-{district['key']}.json").read_text())
@@ -283,14 +309,17 @@ def test_T11_the_private_export_is_labelled_and_stays_private(now):
         nameless = sum(s["name"] is None and not any(roads["ways"][str(w)]["name"] for w in s["ways"]) for s in own["streets"])
         assert nameless == 0
         for prop in own["properties"]:
+            places.add(place(*prop["at"]))
             if prop["number"] and own["streets"][prop["street"]]["name"]:
                 names.add(own["streets"][prop["street"]]["name"])
                 addresses.add(f"{prop['number']} {own['streets'][prop['street']]['name']}")
         # The lists for the check by a person (T10).
         for subject in ("compounds", "entrances"):
             sheet = (out / f"check-{subject}-{district['key']}.csv").read_text().splitlines()
-            assert len(sheet) == 51
-    assert len(names) > 900 and len(addresses) > 15_000
+            lines = len(sheet)
+            assert lines == 51
+    enough = len(names) > 900 and len(addresses) > 15_000 and len(places) > 15_000
+    assert enough
 
     # The folder is ignored, and no committed file holds one of the addresses.
     ignored = subprocess.run(["git", "check-ignore", "-q", str(out / "preview.json")], cwd=ROOT).returncode
@@ -298,9 +327,14 @@ def test_T11_the_private_export_is_labelled_and_stays_private(now):
     committed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True,
                                text=True, check=True).stdout.splitlines()
     searched = [path for path in committed if (ROOT / path).is_file()]
-    hits = sum(holds_one(addresses, names, (ROOT / path).read_bytes()) for path in searched)
-    record("files searched", {"committed": len(searched), "addresses": len(addresses)})
-    assert len(searched) > 100 and hits == 0
+    hits = sum(holds_one(addresses, names, places, (ROOT / path).read_bytes()) for path in searched)
+    record("files searched", {"committed": len(searched), "addresses": len(addresses), "places": len(places)})
+    enough = len(searched) > 100
+    assert enough and hits == 0
+    # The same search does find them in the files that have them.
+    private = [*out.glob("own-*.json"), *out.glob("check-*.csv")]
+    noticed = sum(holds_one(addresses, names, places, path.read_bytes()) for path in private)
+    assert noticed == 6
 
     # Nor does the public page of milestone 2, in any of its files, and it has none of the names.
     page = Path(os.environ["NAVMAP_TEST_PAGE"]) if os.environ.get("NAVMAP_TEST_PAGE") else None
@@ -309,16 +343,25 @@ def test_T11_the_private_export_is_labelled_and_stays_private(now):
     in_osm = {key(name) for (name,) in rows(now.osm, "select distinct name from osm.road where name is not null")}
     own_names = {name for name in names if key(name) not in in_osm}
     files = [path for path in page.rglob("*") if path.is_file()]
-    found = sum(any(name.encode() in data for name in own_names) or holds_one(addresses, names, data)
+    found = sum(any(name.encode() in data for name in own_names) or holds_one(addresses, names, places, data)
                 for data in (path.read_bytes() for path in files))
     record("public page searched", {"files": len(files), "names": len(own_names)})
-    assert len(files) > 300 and len(own_names) > 800 and found == 0
+    enough = len(files) > 300 and len(own_names) > 800
+    assert enough and found == 0
 
 
-def holds_one(addresses: set[str], names: set[str], data: bytes) -> bool:
+def place(a: float, b: float) -> tuple[float, float]:
+    """A position to about 10 cm, whatever is written first."""
+    return tuple(sorted((round(a, 6), round(b, 6))))
+
+
+def holds_one(addresses: set[str], names: set[str], places: set[tuple], data: bytes) -> bool:
+    """An address as people write it, or the position of a property, as the export has it."""
     text = data.decode("utf-8", "ignore")
     return any(f"{number} {name}" in addresses for name in names if name in text
-               for number in re.findall(rf"(\d+[A-Z]?) {re.escape(name)}", text))
+               for number in re.findall(rf"(\d+[A-Z]?) {re.escape(name)}", text)) or any(
+        place(float(a), float(b)) in places
+        for a, b in re.findall(r"(-?\d{1,3}\.\d{4,15})[\s,;]{1,3}(?=(-?\d{1,3}\.\d{4,15}))", text))
 
 
 def test_T6_a_second_run_and_a_later_extract_change_nothing_that_is_stored(work):
@@ -344,3 +387,79 @@ def test_T6_a_second_run_and_a_later_extract_change_nothing_that_is_stored(work)
     world.run()
     unchanged = world.stored() == second
     assert unchanged
+
+
+def test_T6_houses_that_come_later_get_the_number_of_their_place(work):
+    """One building in ten is left out of the first run, with the roads of a year before. Then
+    they all arrive, on the roads of today."""
+    table = pq.read_table(os.environ["NAVMAP_TEST_BUILDINGS"])
+    part = work / "nine-of-ten.parquet"
+    pq.write_table(table.filter(pa.array(np.random.default_rng(7).random(table.num_rows) >= 0.1)), part)
+
+    def one_year_apart() -> tuple[World, dict, dict, dict]:
+        world = World(work, Path(os.environ["NAVMAP_TEST_EARLIER_EXTRACT"]), part)
+        first = world.stored()
+        before = {way: metres(line) for way, line in rows(world.osm, "select way_id, st_asbinary(line) from osm.road")}
+        was = dict(rows(world.platform, "select id, osm_way_ids from place.street"))
+        load_extract(world.urls, Path(os.environ["NAVMAP_TEST_EXTRACT"]), work)
+        world.buildings = Path(os.environ["NAVMAP_TEST_BUILDINGS"])
+        world.summaries = world.run()
+        return world, first, before, was
+
+    once = one_year_apart()[0].addresses()
+    world, first, before, was = one_year_apart()
+    summaries, again = world.summaries, world.addresses()
+    different = sum(once.get(ref) != address for ref, address in again.items()) + len(once.keys() ^ again.keys())
+    second = world.stored()
+    changed = {kind: sum(second[kind].get(row) != value for row, value in first[kind].items())
+               for kind in ("numbers", "streets", "properties", "buildings")}
+    numbers = check_numbers(world)
+
+    # Measured on the road as it was when the street was numbered.
+    streets = defaultdict(list)
+    for number_id, street, number, side, distance, lon, lat in rows(
+            world.platform, "select id, street_id, number, side, distance_m, st_x(measured_at), st_y(measured_at)"
+                            " from place.address_number"):
+        streets[street].append((number_id in first["numbers"], number, side, float(distance), Point(TO_METRES(lon, lat))))
+    starts = {street: Point(TO_METRES(lon, lat)) for street, lon, lat in rows(
+        world.platform, "select id, st_x(numbering_start), st_y(numbering_start) from place.street")}
+    later = on_simple_roads = far_off = wrong_side = out_of_order = 0
+    for street, houses in streets.items():
+        new = [house for house in houses if not house[0]]
+        if street not in was or not new:
+            continue
+        later += len(new)
+        line = linemerge(MultiLineString([before[way] for way in was[street]]))
+        if line.geom_type != "LineString" or line.is_ring:
+            continue
+        if Point(line.coords[-1]).distance(starts[street]) < Point(line.coords[0]).distance(starts[street]):
+            line = LineString(line.coords[::-1])
+        at = [line.project(house[-1]) for house in houses]
+        for (old, number, side, distance, point), here in zip(houses, at):
+            if old or not 0.01 < here < line.length - 0.01:  # beyond an end of the road as it was
+                continue
+            on_simple_roads += 1
+            far_off += abs(here - distance) > 10
+            (ax, ay), (bx, by) = (line.interpolate(here + d).coords[0] for d in (-0.005, 0.005))
+            cross = (bx - ax) * (point.y - ay) - (by - ay) * (point.x - ax)
+            square = abs(cross) > 0.009 * line.distance(point)  # opposite a bend both sides are possible
+            wrong_side += square and (cross > 0) != (side == "left")
+            out_of_order += any(there < here - 1 and other > number or there > here + 1 and other < number
+                                for (_, other, on, *_), there in zip(houses, at) if on == side)
+
+    outlines = defaultdict(list)
+    for prop, shape in rows(world.platform, "select f.property_id, st_asbinary(f.outline) from place.footprint f"
+                                            " join place.address_number n on n.property_id = f.property_id"):
+        outlines[prop].append(shapely.from_wkb(bytes(shape)))
+    too_large = sum(shapely.transform(shapely.union_all(shapes), lambda c: np.column_stack(
+        TO_METRES(c[:, 0], c[:, 1]))).convex_hull.area > 1500 for shapes in outlines.values())
+    record("one building in ten later", {
+        "runs": summaries, "changed": changed, "later_numbers": later, "compared_with_the_old_road": on_simple_roads,
+        "far_off": far_off, "wrong_side": wrong_side, "out_of_order": out_of_order, "numbered_and_too_large": too_large,
+        "different_the_second_time": different, "numbers": numbers})
+    assert set(changed.values()) == {0} and different == 0
+    assert (numbers["repeated"], numbers["wrong_side"], numbers["falling"]) == (0, 0, 0)
+    assert later > 1000 and on_simple_roads > 800 and too_large == 0
+    assert (far_off, wrong_side, out_of_order) == (0, 0, 0)
+    waiting = sum(summary["on_changed_road"] for summary in summaries.values())
+    assert waiting < later / 50

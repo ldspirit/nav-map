@@ -205,10 +205,12 @@ def official_numbers(osm: Osm) -> dict:
         near = sorted((lines[i].distance(point), i) for i in named.get(key(street), []) if street)
         if number.isdigit() and near and near[0][0] <= 150:
             doors[near[0][1]].append((int(number), lines[near[0][1]].project(point)))
-    spread, pairs, close = [], 0, 0
+    spread, pairs, close, each = [], 0, 0, []
     for i, found in doors.items():
         if len({n for n, _ in found}) < 2:
             continue
+        here = {"doors": len(found), "pairs": 0, "pairs_between_0.7_and_1.3": 0}
+        each.append(here)
         # Two doors of one street: is the difference of their numbers the distance between them?
         for a in range(len(found)):
             for b in range(a + 1, len(found)):
@@ -218,11 +220,15 @@ def official_numbers(osm: Osm) -> dict:
                     ratio = abs(n - m) / abs(at - to)
                     spread.append(ratio)
                     close += 0.7 <= ratio <= 1.3
+                    here["pairs"] += 1
+                    here["pairs_between_0.7_and_1.3"] += 0.7 <= ratio <= 1.3
     spread.sort()
     return {"addresses_in_the_city": len(osm.addresses), "with_number_and_street_found": sum(map(len, doors.values())),
             "streets_with_two_or_more": sum(len({n for n, _ in f}) > 1 for f in doors.values()),
             "pairs_of_doors": pairs, "number_difference_per_metre_median": round(statistics.median(spread), 2) if spread else None,
-            "pairs_between_0.7_and_1.3_percent": share(close, pairs)}
+            "pairs_between_0.7_and_1.3_percent": share(close, pairs),
+            # Pairs of one street are not independent of each other, so the streets count, not the pairs.
+            "each_street": sorted(each, key=lambda one: (-one["pairs"], -one["doors"]))}
 
 
 if __name__ == "__main__":

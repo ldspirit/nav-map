@@ -54,6 +54,10 @@ describe("page", () => {
   test("names and numbers are drawn, and each district shows where its position comes from", async () => {
     const { data, layers } = drawn();
     expect(layers).not.toContain("building");
+    // The last one gets its place on the map first: names before numbers, ours before the others.
+    const order = ["poi-name", "own-number", "street-name", "own-street-name"].map((id) => layers.indexOf(id));
+    expect(order[0]).toBeGreaterThan(0);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
     expect(data["own-streets"]!.features.map((f) => f.properties)).toEqual([
       { name: "Rue du Modèle", generated: true }, { name: "Avenue <b>Inventée</b>", generated: false }]);
     expect(data["own-streets"]!.features[0]!.geometry.coordinates).toHaveLength(3); // two roads, one line
@@ -113,7 +117,7 @@ describe("roads that form one street", () => {
 
 describe("server", () => {
   test("serves the labelled files and nothing else of the folder", async () => {
-    for (const path of ["/", "/page.js", "/overlay.js", "/style.js", "/data/preview.json", "/data/own-first.json",
+    for (const path of ["/", "/page.js", "/layers.js", "/overlay.js", "/style.js", "/data/preview.json", "/data/own-first.json",
       "/data/osm-second-2.json", "/pack.json", "/vendor/maplibre-gl.mjs"]) {
       const answer = await app.inject(path);
       expect(answer.statusCode, path).toBe(200);

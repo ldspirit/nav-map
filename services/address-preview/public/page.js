@@ -1,5 +1,5 @@
+import { previewStyle, SOURCES } from "./layers.js";
 import { addressOf, overlay } from "./overlay.js";
-import { mapStyle } from "./style.js";
 import * as maplibregl from "./vendor/maplibre-gl.mjs";
 
 const element = (id) => document.getElementById(id);
@@ -9,14 +9,10 @@ const load = async (path) => {
   if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
   return answer.json();
 };
-const OWN = "#6b2fa0";
 const [preview, pack] = await Promise.all([load("data/preview.json"), load("pack.json")]);
 
-const style = mapStyle(pack);
-// Buildings come from Open Buildings here. OpenStreetMap's would be drawn twice.
-style.layers = style.layers.filter(({ id }) => id !== "building");
 const map = new maplibregl.Map({
-  container: "map", style, center: preview.districts[0].center, zoom: 15.5, minZoom: 11, maxZoom: 20,
+  container: "map", style: previewStyle(pack), center: preview.districts[0].center, zoom: 15.5, minZoom: 11, maxZoom: 20,
   attributionControl: false, dragRotate: false, pitchWithRotate: false,
 });
 map.touchZoomRotate.disableRotation();
@@ -24,29 +20,8 @@ map.addControl(new maplibregl.AttributionControl({ compact: false }));
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 map.addControl(new maplibregl.ScaleControl(), "bottom-left");
 
-const nothing = { type: "FeatureCollection", features: [] };
-const source = { buildings: "own-buildings", streets: "own-streets", numbers: "own-numbers" };
 let current = null; // the district on the screen, with its two files
-
-const ready = new Promise((resolve) => map.on("load", () => {
-  for (const id of Object.values(source)) map.addSource(id, { type: "geojson", data: nothing });
-  const under = "road-path"; // below the roads, where the map's own buildings would be
-  map.addLayer({ id: "building-fill", type: "fill", source: source.buildings, minzoom: 14, paint: {
-    "fill-color": ["match", ["get", "state"], "reserved", "#cdb4e6", "review", "#f2b36b", "#c9ced2"],
-    "fill-outline-color": "#8d7aa3",
-  } }, under);
-  map.addLayer({ id: "building-chosen", type: "fill", source: source.buildings, filter: ["==", ["get", "index"], -1],
-    paint: { "fill-color": OWN } }, under);
-  const text = { "text-font": ["sans-serif"] };
-  map.addLayer({ id: "own-street-name", type: "symbol", source: source.streets, minzoom: 14,
-    filter: ["==", ["get", "generated"], true],
-    layout: { ...text, "text-field": ["get", "name"], "text-size": 13, "symbol-placement": "line", "symbol-spacing": 220 },
-    paint: { "text-color": OWN, "text-halo-color": "#ffffff", "text-halo-width": 1.8 } }, "poi-name");
-  map.addLayer({ id: "own-number", type: "symbol", source: source.numbers, minzoom: 16.5,
-    layout: { ...text, "text-field": ["get", "number"], "text-size": 12 },
-    paint: { "text-color": "#1d2b36", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } }, "poi-name");
-  resolve();
-}));
+const ready = new Promise((resolve) => map.on("load", resolve));
 
 function show(index) {
   const { own, roads, key } = current;
@@ -80,7 +55,7 @@ async function open(key, index) {
   await ready;
   current = { key: district.key, own, roads };
   const drawn = overlay(own, roads);
-  for (const [name, id] of Object.entries(source)) map.getSource(id).setData(drawn[name]);
+  for (const [name, id] of Object.entries(SOURCES)) map.getSource(id).setData(drawn[name]);
   for (const button of element("districts").children) {
     button.setAttribute("aria-pressed", String(button.dataset.key === district.key));
   }

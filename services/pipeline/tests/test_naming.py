@@ -56,10 +56,10 @@ def test_the_content_filter_refuses_in_english_and_in_french():
     for name in ("de la Mort", "du Diable", "Rue des Morts", "Satanique", "de l'Enfer", "du Sang", "des Larmes",
                  "de la Guerre", "du Cimetière", "Triste", "du Malheur", "Death Road", "Devil's Lane",
                  "Hell Street", "Murderers Close", "Sad Avenue", "Evil Crescent", "Blood Road", "des Démons",
-                 "du Désespoir", "de la Sorcellerie", "Killer Street", "de l'Hyène", "des Vautours"):
+                 "du Désespoir", "du Malin", "de la Sorcellerie", "Killer Street", "de l'Hyène", "des Vautours"):
         assert refused(name), name
     # Words that only look like a refused one are accepted.
-    for name in ("du Mortier", "du Malin", "de la Malienne", "du Faucon", "de la Grâce", "de la Foi", "des Anges",
+    for name in ("du Mortier", "de la Malienne", "du Faucon", "de la Grâce", "de la Foi", "des Anges",
                  "Shell Road", "Hope Street", "Faith Avenue", "du Sanglier", "de la Conférence", "du Paradis",
                  "Warsaw Road", "de l'Espérance", "du Ratel", "de la Salengro"):
         assert refused(name) is None, name

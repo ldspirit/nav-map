@@ -4,7 +4,7 @@ from collections import Counter
 
 from addressing.streets import (
     AVENUE, CLOSE, CRESCENT, EAST_TO_WEST, LANE_TYPE, NORTH_TO_SOUTH, ROAD, STREET, Way, bends,
-    chain_ways, is_curved, is_street, join_named, orient, plain, start_at, street_type,
+    chain_ways, is_curved, is_street, join_named, orient, plain, street_type,
 )
 
 
@@ -117,15 +117,6 @@ def test_a_ring_starts_in_the_north_and_goes_round_clockwise():
     assert ring.backbone[0] == ring.backbone[-1] == (0.0, 100.0) and ring.backbone[1][0] > 0
     square = [way(1, [(0, 0), (100, 0), (100, 100)]), way(2, [(100, 100), (0, 100), (0, 0)])]
     assert [s.closed for s in streets_of(square)] == [False, False]
-
-
-def test_a_stored_street_keeps_its_start_when_the_road_grows():
-    (street,) = streets_of([way(1, [(0, 0), (0, 100)])])
-    assert street.backbone[0] == (0.0, 100.0)
-    # A later extract continues the road 50 m to the north, and draws it the other way round.
-    (longer,) = join_named(chain_ways([way(1, [(0, 100), (0, 0)]), way(2, [(0, 150), (0, 100)])]))
-    assert start_at(longer, (0.0, 100.0), NORTH_TO_SOUTH) == 50.0
-    assert longer.backbone[0] == (0.0, 150.0) and longer.direction == NORTH_TO_SOUTH
 
 
 def test_types():

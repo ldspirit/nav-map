@@ -205,6 +205,21 @@ def test_letters_used_up_is_left_to_an_administrator():
     assert caught.value.task == "suffixes_used_up"
 
 
+def test_a_number_of_the_government_is_never_given_again_whatever_its_side():
+    # A withdrawn government number, 5, on the side of the even ones.
+    existing = street(("l1", 0, LEFT), ("l2", 20, LEFT), ("r1", 21, RIGHT)) + [Assignment("g", 5, "", RIGHT, 60)]
+    assert labels(existing) == {"l1": "1", "l2": "3", "r1": "2", "g": "5"}
+    assert assign_infill(existing, Located("n", 40, LEFT)).label == "7"  # 5 is taken, across the street
+    assert assign_infill(existing, Located("n", 80, RIGHT)).label == "6"
+    with pytest.raises(NumberingError) as caught:  # 5A would be an odd number on the even side
+        assign_infill(existing + [Assignment("r2", 8, "", RIGHT, 90)], Located("n", 70, RIGHT))
+    assert caught.value.task == "numbering_problem"
+    # Before the first number, downwards.
+    low = [Assignment("g", 7, "", RIGHT, 30), Assignment("l", 9, "", LEFT, 50), Assignment("x", 6, "", LEFT, 90)]
+    assert assign_infill([low[1], low[0]], Located("n", 49, LEFT)).label == "5"
+    assert assign_infill([low[0]], Located("n", 10, RIGHT)).label == "2"
+
+
 def test_several_later_properties_keep_their_own_numbers_where_possible():
     existing = street(*[(f"r{i}", 20 * i, RIGHT) for i in range(5)], ("l", 90, LEFT))
     new = [Located("a", 10, LEFT), Located("b", 50, LEFT), Located("c", 70, LEFT), Located("d", 120, LEFT),

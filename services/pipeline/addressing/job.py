@@ -5,7 +5,8 @@ Steps, all in one transaction of the proprietary database:
 1. load the building outlines that are not stored yet, each with its provenance;
 2. put outlines without a property into candidate compounds (compounds.py);
 3. form streets from the roads of the current OpenStreetMap extract, and find again the
-   streets that are already stored (streets.py, ADR 0013);
+   streets that are already stored (streets.py, ADR 0013) and how they lie on today's roads
+   (alignment.py);
 4. attach each candidate above the confidence threshold to its nearest street;
 5. leave out streets that already have house numbers, the government's or any in OpenStreetMap;
 6. give a new street its direction, type and name, and number its properties; give a later
@@ -18,7 +19,6 @@ A second run changes nothing that is stored: no number, no name, no direction.
 from __future__ import annotations
 
 import json
-import math
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
@@ -29,15 +29,16 @@ import psycopg
 import shapely
 from pyproj import Transformer
 from shapely import STRtree
-from shapely.geometry import LineString, Point as ShapelyPoint
+from shapely.geometry import LineString, MultiLineString, Point as ShapelyPoint
 
 from . import footprints as building_files
-from .area import AddressingError, Area, District, NAME_REACH_M, ROAD_REACH_M, widened
-from .compounds import Rules, group
+from .alignment import Alignment, Anchor, align
+from .area import AddressingError, Area, District, ROAD_REACH_M, widened
+from .compounds import Rules, group, spread
 from .naming import NamingError, key as name_key, language, next_name, UNIQUE_WITHIN_M
 from .numbering import Assignment, Located, NumberingError, assign_later, assign_numbers, locate
 from .osmdata import OsmData, read_osm
-from .streets import StreetLine, chain_ways, join_named, orient, start_at, street_type
+from .streets import StreetLine, chain_ways, join_named, orient, street_type
 
 NAMED_WITHIN_M = 150.0  # an existing house number belongs to a street of its name this near
 UNNAMED_WITHIN_M = 30.0  # without a street name, it belongs to the road it stands at
@@ -59,6 +60,7 @@ class Summary:
     held_for_review: int = 0  # below the confidence threshold: they stay Mapped
     no_street_near: int = 0
     on_street_with_numbers: int = 0
+    on_changed_road: int = 0  # the houses with numbers do not fit to today's road: no new number
     streets_new: int = 0
     streets_generated: int = 0
     streets_found_again: int = 0
@@ -94,6 +96,7 @@ class Run:
         back = Transformer.from_crs(area.projection, 4326, always_xy=True)
         self.to_metres, self.to_lonlat = forward.transform, back.transform
         self._provenance: int | None = None
+        self.measured_at: dict[uuid.UUID, tuple[float, float]] = {}  # of the properties to be numbered
 
     # ---- small helpers
 
@@ -207,49 +210,83 @@ class Run:
 
     # ---- step 3
 
-    def form_streets(self, osm: OsmData) -> None:
-        lines = join_named(chain_ways(osm.ways))
+    def form_streets(self, osm: OsmData, reach_m: float) -> None:
+        self.lines = lines = join_named(chain_ways(osm.ways))
         of_way = {way: index for index, line in enumerate(lines) for way in line.all_ways}
         # The stored streets that have one of these roads, and those that stand here without one.
+        # Nowhere does the order of row ids decide: they are random, and a run must be repeatable.
         stored = self.db.execute(
             "select id, name_source, direction, st_x(numbering_start), st_y(numbering_start), osm_way_ids"
             f" from place.street where country = %s and (osm_way_ids && %s::bigint[] or label_point && {BOX})"
-            " order by id",
+            " order by osm_way_ids, st_x(numbering_start), st_y(numbering_start)",
             (self.area.country, list(of_way), *widened(self.district.bounds, ROAD_REACH_M / 2))).fetchall()
-        claims = []
+        anchors = self.anchors([row[0] for row in stored])
+        #: line -> the street, and how it lies on the line: None when nobody can say
+        self.stored: dict[int, tuple[uuid.UUID, Alignment | None]] = {}
+        claims, lost = [], []
         for street_id, source, direction, lon, lat, ways in stored:
+            street = (street_id, source, direction, self.to_metres(lon, lat), list(ways))
             shared = Counter(of_way[way] for way in ways if way in of_way)
-            if not shared:
-                x, y = self.to_metres(lon, lat)
-                self.task("street_without_road", f"street:{street_id}", (x, y), {"ways_lost": list(ways)}, street_id)
-                continue
-            index, count = min(shared.items(), key=lambda item: (-item[1], lines[item[0]].all_ways))
-            claims.append((-count, str(street_id), street_id, index, source, direction, (lon, lat), ways))
-        self.stored: dict[int, tuple[uuid.UUID, float]] = {}  # line -> street, and where its start lies on it
-        for _, _, street_id, index, source, direction, (lon, lat), ways in sorted(claims):
-            line = lines[index]
-            start = self.to_metres(lon, lat)
+            if shared:
+                index, count = min(shared.items(), key=lambda item: (-item[1], lines[item[0]].all_ways))
+                claims.append((-count, len(claims), index, street))
+            else:
+                lost.append(street)
+        for _, _, index, street in sorted(claims, key=lambda claim: claim[:2]):
+            street_id, _, direction, start, _ = street
             if index in self.stored:  # a street with more of this road took it
                 self.task("street_road_changed", f"street:{street_id}", start, {"road_taken_by_another_street": True},
                           street_id)
                 continue
-            self.stored[index] = (street_id, start_at(line, start, direction))
-            self.summary.streets_found_again += 1
-            now, changed = line.all_ways, {}
-            if now != list(ways):
-                self.db.execute("update place.street set osm_way_ids = %s where id = %s", (now, street_id))
-                if lost := sorted(set(ways) - set(now)):
-                    changed = {"ways_lost": lost, "ways_new": sorted(set(now) - set(ways))}
-            if source == "openstreetmap" and not line.name:
-                changed["name_lost"] = True
-            if changed:
-                self.task("street_road_changed", f"street:{street_id}", start, changed, street_id)
-            if source == "generated" and line.name:
-                self.task("street_named_in_openstreetmap", f"street:{street_id}", start, {}, street_id)
+            # Twice the reach: here the middle of a house is measured, not its nearest wall.
+            self.found_again(index, street, align(lines[index], start, direction, anchors[street_id], 2 * reach_m))
+        for street in lost:
+            street_id, _, direction, start, ways = street
+            index = self.drawn_again(anchors[street_id], reach_m)
+            lies = align(lines[index], start, direction, anchors[street_id], reach_m) if index is not None else None
+            if lies:
+                self.found_again(index, street, lies)
+            else:
+                self.task("street_without_road", f"street:{street_id}", start, {"ways_lost": ways}, street_id)
         for index, line in enumerate(lines):
             if index not in self.stored:
                 orient(line)  # a street that is not stored yet gets its start and direction here
-        self.lines = lines
+
+    def anchors(self, streets: list[uuid.UUID]) -> dict[uuid.UUID, list[Anchor]]:
+        """The houses that have or had a number on each street, where they were measured."""
+        found: dict[uuid.UUID, list[Anchor]] = defaultdict(list)
+        for street, lon, lat, side, distance in self.db.execute(
+                "select street_id, st_x(measured_at), st_y(measured_at), side, distance_m from place.address_number"
+                " where street_id = any(%s) and measured_at is not null order by distance_m, number, suffix", (streets,)):
+            found[street].append(Anchor(self.to_metres(lon, lat), side, distance))
+        return found
+
+    def drawn_again(self, anchors: list[Anchor], reach_m: float) -> int | None:
+        """The line, not yet a stored street, that most of these houses stand at: a road that was
+        drawn again under new way numbers is still the same street."""
+        free = [index for index in range(len(self.lines)) if index not in self.stored]
+        if not anchors or not free:
+            return None
+        nearest = STRtree([LineString(self.lines[index].backbone) for index in free]).query_nearest(
+            [ShapelyPoint(anchor.at) for anchor in anchors], max_distance=reach_m, all_matches=False)[1]
+        return free[Counter(nearest.tolist()).most_common(1)[0][0]] if len(nearest) else None
+
+    def found_again(self, index: int, street: tuple, lies: Alignment | None) -> None:
+        street_id, source, _, start, ways = street
+        line = self.lines[index]
+        self.stored[index] = (street_id, lies)
+        self.summary.streets_found_again += 1
+        now, changed = line.all_ways, {}
+        if now != ways:
+            self.db.execute("update place.street set osm_way_ids = %s where id = %s", (now, street_id))
+            if gone := sorted(set(ways) - set(now)):
+                changed = {"ways_lost": gone, "ways_new": sorted(set(now) - set(ways))}
+        if source == "openstreetmap" and not line.name:
+            changed["name_lost"] = True
+        if changed:
+            self.task("street_road_changed", f"street:{street_id}", start, changed, street_id)
+        if source == "generated" and line.name:
+            self.task("street_named_in_openstreetmap", f"street:{street_id}", start, {}, street_id)
 
     # ---- steps 4 and 5
 
@@ -258,7 +295,8 @@ class Run:
             "select property_id from place.address_number where superseded_at is null and property_id = any(%s)",
             (list({p for p in self.owner if p is not None}),))}
         facts = {row[0]: row[1:] for row in self.db.execute(
-            "select id, confidence, merged_into, st_x(entrance), st_y(entrance) from place.property where id = any(%s)",
+            "select id, confidence, merged_into, st_x(location), st_y(location), st_x(entrance), st_y(entrance)"
+            " from place.property where id = any(%s)",
             (list({p for p in self.owner if p is not None}),))}
         members: dict[uuid.UUID, list[int]] = defaultdict(list)
         for i, prop in enumerate(self.owner):
@@ -275,20 +313,27 @@ class Run:
         tree = STRtree(parts) if parts else None
         with_numbers = self.streets_with_numbers(osm, parts, part_line, tree)
 
+        outlines = np.array(self.shapes, dtype=object)
+        around = STRtree(outlines)
         attached: dict[int, list[tuple[uuid.UUID, Located]]] = defaultdict(list)
         # Always the same order: by the first building of each property, as the dataset names it.
         for position, prop in enumerate(sorted(members, key=lambda p: members[p][0])):
-            confidence, merged_into, entrance_lon, entrance_lat = facts[prop]
+            confidence, merged_into, lon, lat, entrance_lon, entrance_lat = facts[prop]
             if prop in numbered or merged_into is not None:
                 continue
-            if confidence is None or float(confidence) < threshold:
+            confidence = float(confidence or 0)
+            if confidence < self.rules.walled:
+                # Buildings that arrived later count as if they had been there from the start.
+                confidence = min(confidence, self.rules.spaced(*spread(outlines, around, members[prop], self.rules))[1])
+            if confidence < threshold:
                 self.summary.held_for_review += 1
                 continue
-            shape = shapely.union_all([self.shapes[i] for i in members[prop]])
-            # The street its entrance faces when the entrance is known, otherwise the nearest one.
-            point = (ShapelyPoint(self.to_metres(entrance_lon, entrance_lat)) if entrance_lon is not None
-                     else shape.centroid)
-            probe = point if entrance_lon is not None else shape
+            # The street its entrance faces when the entrance is known, otherwise the one nearest to
+            # its buildings, or to its location when a person has put that somewhere else.
+            shape = shapely.union_all(outlines[members[prop]])
+            measured_at = (lon, lat) if entrance_lon is None else (entrance_lon, entrance_lat)
+            point = ShapelyPoint(self.to_metres(*measured_at))
+            probe = shape if entrance_lon is None and shape.convex_hull.distance(point) <= 1 else point
             found = tree.query_nearest(probe, max_distance=reach_m, all_matches=True) if tree is not None else []
             if not len(found):
                 self.summary.no_street_near += 1
@@ -303,8 +348,27 @@ class Run:
             except NumberingError as error:
                 self.task(error.task, f"property:{prop}", (point.x, point.y), {}, prop=prop)
                 continue
+            if index in self.stored:
+                where = self.on_stored_street(index, prop, where, (point.x, point.y))
+                if where is None:
+                    self.summary.on_changed_road += 1
+                    continue
+            self.measured_at[prop] = measured_at
             attached[index].append((prop, where))
         return attached
+
+    def on_stored_street(self, index: int, prop: uuid.UUID, where: Located, at: tuple[float, float]) -> Located | None:
+        """The place measured from the stored start of its street. None when the road has changed
+        so much that the distance cannot be compared with the stored ones."""
+        street_id, lies = self.stored[index]
+        if lies is None:
+            self.task("street_road_changed", f"street:{street_id}", at, {"numbering_on_hold": True}, street_id)
+            return None
+        distance = lies.distance(where.chainage_m, where.side)
+        if distance is None:
+            self.task("numbering_problem", f"property:{prop}", at, {"road_changed": True}, street_id, prop)
+            return None
+        return Located(where.property_id, distance, where.side, where.offset_m)
 
     def streets_with_numbers(self, osm: OsmData, parts, part_line, tree) -> set[int]:
         """Streets that already have house numbers. They are not numbered here. A stored number
@@ -337,12 +401,12 @@ class Run:
     def number(self, osm: OsmData, attached: dict[int, list[tuple[uuid.UUID, Located]]]) -> None:
         lang = language(self.area.language)
         in_osm, osm_roads = [name_key(name) for name, _ in osm.names], STRtree([line for _, line in osm.names])
-        taken = self.generated_names()
-        rows = []  # street, property, number, suffix, side, distance
+        taken = self.generated_names(osm)
+        rows = []  # street, property, number, suffix, side, distance, longitude, latitude
 
         def keep(street_id: uuid.UUID, assignments: list[Assignment], who: dict[str, uuid.UUID]) -> None:
-            rows.extend((street_id, who[a.property_id], a.number, a.suffix, a.side, round(a.chainage_m, 2))
-                        for a in assignments)
+            rows.extend((street_id, who[a.property_id], a.number, a.suffix, a.side, round(a.chainage_m, 2),
+                         *self.measured_at[who[a.property_id]]) for a in assignments)
 
         def reading_order(index: int) -> tuple[float, float]:
             middle = LineString(self.lines[index].backbone).interpolate(0.5, normalized=True)
@@ -352,32 +416,31 @@ class Run:
             line, located = self.lines[index], attached[index]
             who = {where.property_id: prop for prop, where in located}
             if index in self.stored:
-                street_id, offset = self.stored[index]
+                street_id, _ = self.stored[index]
                 existing = [Assignment(f"stored:{n}", number, suffix, side, distance) for n, (number, suffix, side, distance)
                             in enumerate(self.db.execute(
                                 "select number, suffix, side, distance_m from place.address_number"
-                                " where street_id = %s order by id", (street_id,)))]
-                moved = [Located(w.property_id, w.chainage_m - offset, w.side, w.offset_m) for _, w in located]
-                added, left = assign_later(existing, moved)
+                                " where street_id = %s order by number, suffix", (street_id,)))]
+                added, left = assign_later(existing, [where for _, where in located])
                 keep(street_id, added, who)
                 for where, error in left:
-                    point = LineString(line.backbone).interpolate(max(0.0, where.chainage_m + offset))
-                    self.task(error.task, f"property:{who[where.property_id]}", (point.x, point.y), {},
-                              street_id, who[where.property_id])
+                    prop = who[where.property_id]
+                    self.task(error.task, f"property:{prop}", self.to_metres(*self.measured_at[prop]), {}, street_id, prop)
                 continue
             kind = street_type(line, osm.node_use)
             middle = LineString(line.backbone).interpolate(0.5, normalized=True)
-            name = None
+            whole, name = MultiLineString(line.parts), None
             if not line.name:
-                near = {k for k, x, y in taken if math.hypot(x - middle.x, y - middle.y) <= UNIQUE_WITHIN_M}
-                near |= {in_osm[int(i)] for i in osm_roads.query(middle, "dwithin", UNIQUE_WITHIN_M)}
+                # From any point of one street to any point of the other.
+                near = {k for k, where in taken if where.distance(whole) <= UNIQUE_WITHIN_M}
+                near |= {in_osm[int(i)] for i in osm_roads.query(whole, "dwithin", UNIQUE_WITHIN_M)}
                 try:
                     name = next_name(lang, self.district.theme, kind, near)
                 except NamingError:
                     self.task("no_name_left", f"way:{min(line.all_ways)}", (middle.x, middle.y),
                               {"theme": self.district.theme})
                     continue
-                taken.append((name_key(name), middle.x, middle.y))
+                taken.append((name_key(name), whole))
                 self.summary.streets_generated += 1
             street_id = uuid.uuid4()
             start_lon, start_lat = self.to_lonlat(*line.backbone[0])
@@ -393,16 +456,27 @@ class Run:
             keep(street_id, assign_numbers([where for _, where in located]), who)
         if rows:
             self.db.cursor().executemany(
-                "insert into place.address_number (street_id, property_id, source, number, suffix, side, distance_m)"
-                " values (%s, %s, 'platform', %s, %s, %s, %s)", rows)
+                "insert into place.address_number (street_id, property_id, source, number, suffix, side, distance_m,"
+                " measured_at) values (%s, %s, 'platform', %s, %s, %s, %s, st_setsrid(st_makepoint(%s, %s), 4326))", rows)
         self.summary.numbers_new = len(rows)
         self.summary.numbers += len(rows)
 
-    def generated_names(self) -> list[tuple[str, float, float]]:
-        """The keys of the names generated before round the district, and where those streets are."""
-        return [(name_key(name), *self.to_metres(lon, lat)) for name, lon, lat in self.db.execute(
-            "select name, st_x(label_point), st_y(label_point) from place.street where name_source = 'generated'"
-            f" and label_point && {BOX}", widened(self.district.bounds, NAME_REACH_M))]
+    def generated_names(self, osm: OsmData) -> list[tuple[str, shapely.Geometry]]:
+        """The keys of the names generated before in the area of names, and where those streets are."""
+        line_of = {street_id: self.lines[index] for index, (street_id, _) in self.stored.items()}
+        found = []
+        for street_id, name, *points in self.db.execute(
+                "select id, name, st_x(label_point), st_y(label_point), st_x(numbering_start), st_y(numbering_start)"
+                " from place.street where name_source = 'generated'"
+                f" and label_point && st_expand({BOX}, 2 * st_distance(label_point, numbering_start))",
+                osm.names_within):
+            if street_id in line_of:
+                where = MultiLineString(line_of[street_id].parts)
+            else:  # its road is not at hand: a circle round its middle, wider than to its start
+                middle, start = (ShapelyPoint(self.to_metres(*points[i:i + 2])) for i in (0, 2))
+                where = middle.buffer(1.5 * middle.distance(start) + 1)
+            found.append((name_key(name), where))
+        return found
 
     # ---- the whole run
 
@@ -413,7 +487,7 @@ class Run:
         reach = setting(self.db, "street_attach_distance", country)
         self.load_footprints(extracted)
         self.group_footprints(osm)
-        self.form_streets(osm)
+        self.form_streets(osm, reach)
         self.number(osm, self.attach(osm, threshold, reach))
         s = self.summary
         self.db.execute(

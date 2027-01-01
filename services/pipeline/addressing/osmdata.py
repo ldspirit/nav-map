@@ -14,7 +14,8 @@ from shapely.geometry import LineString
 
 from mapdata.database import assert_osm_database
 
-from .area import AddressingError, Bounds, NAME_REACH_M, widened
+from .area import AddressingError, Bounds, widened
+from .naming import UNIQUE_WITHIN_M
 from .streets import Point, Way
 
 
@@ -25,14 +26,15 @@ class OsmData:
     node_use: Counter  # how many roads meet at each node
     walls: list[LineString]  # in metres
     addresses: list[tuple[str, str, Point]]  # house number, street name or "", position in metres
-    names: list[tuple[str, LineString]]  # every named road within NAME_REACH_M, in metres
+    names: list[tuple[str, LineString]]  # every named road in the area of names, in metres
+    names_within: Bounds  # where a name counts: all the ways, and as far round them as it must be unique
 
 
 def read_osm(url: str, environment: str, osm_area: str, bounds: Bounds, reach_m: float,
              to_metres: Callable) -> OsmData:
     """Reads the current extract of an area round the bounds."""
     box = "st_makeenvelope(%s, %s, %s, %s, 4326)"
-    near, far = widened(bounds, reach_m), widened(bounds, NAME_REACH_M)
+    near = widened(bounds, reach_m)
     with psycopg.connect(url) as db:
         # One view of the data for all the queries, and no way to change anything.
         db.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
@@ -43,9 +45,13 @@ def read_osm(url: str, environment: str, osm_area: str, bounds: Bounds, reach_m:
             raise AddressingError(f"the OpenStreetMap database has no extract of {osm_area}")
         extract = row[0]
         roads = db.execute(
-            f"select way_id, class, coalesce(name, ''), tags, st_asbinary(line), line && {box}"
-            f" from osm.road where extract_id = %s and line && {box} order by way_id",
-            (*near, extract, *far)).fetchall()
+            "select way_id, class, coalesce(name, ''), tags, st_asbinary(line)"
+            f" from osm.road where extract_id = %s and line && {box} order by way_id", (extract, *near)).fetchall()
+        # A road may run far out of the district, and its name must be unique along all of it.
+        shapes = shapely.from_wkb([bytes(row[-1]) for row in roads])
+        far = widened(tuple(shapely.total_bounds(shapes).tolist()) if roads else near, 1.02 * UNIQUE_WITHIN_M)
+        named = db.execute(f"select name, st_asbinary(line) from osm.road where extract_id = %s and line && {box}"
+                           " and name <> '' order by way_id", (extract, *far)).fetchall()
         walls = db.execute(f"select st_asbinary(line) from osm.barrier where extract_id = %s and line && {box}"
                            " order by way_id", (extract, *widened(bounds, 100))).fetchall()
         addresses = db.execute(
@@ -58,13 +64,11 @@ def read_osm(url: str, environment: str, osm_area: str, bounds: Bounds, reach_m:
         xs, ys = to_metres([n[0] for n in nodes], [n[1] for n in nodes])
         return nodes, tuple(zip(xs, ys))
 
-    ways, node_use, names = [], Counter(), []
-    for way_id, kind, name, tags, wkb, within_reach in roads:
+    ways, node_use = [], Counter()
+    for way_id, kind, name, tags, wkb in roads:
         nodes, line = metres(wkb)
-        if name:
-            names.append((name, LineString(line)))
-        if within_reach:
-            ways.append(Way(way_id, kind, name, tags or {}, nodes, line))
-            node_use.update(set(nodes))
+        ways.append(Way(way_id, kind, name, tags or {}, nodes, line))
+        node_use.update(set(nodes))
     return OsmData(extract, ways, node_use, [LineString(metres(wkb)[1]) for (wkb,) in walls],
-                   [(number, street, tuple(to_metres(lon, lat))) for number, street, lon, lat in addresses], names)
+                   [(number, street, tuple(to_metres(lon, lat))) for number, street, lon, lat in addresses],
+                   [(name, LineString(metres(wkb)[1])) for name, wkb in named], far)

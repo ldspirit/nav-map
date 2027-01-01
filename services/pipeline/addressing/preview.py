@@ -72,22 +72,26 @@ def write(path: Path, data: dict) -> None:
 
 def own_data(db: psycopg.Connection, area: Area, district: District, threshold: float) -> dict:
     """Streets, properties and buildings of the platform. A street whose name belongs to
-    OpenStreetMap has none here."""
+    OpenStreetMap has none here. The order does not depend on row ids, which are random: the
+    lists for a person must still fit when the preview is made again."""
     lang = language(area.language)
     buildings: dict = {}
     for prop, shape in db.execute(
             f"select property_id, st_asgeojson(outline, 7)::json -> 'coordinates' from place.footprint"
-            f" where property_id is not null and st_intersects(outline, {BOX}) order by property_id, id",
+            f" where property_id is not null and st_intersects(outline, {BOX})"
+            " order by st_xmin(outline), st_ymin(outline), st_area(outline)",
             district.bounds):
         buildings.setdefault(prop, []).append(shape)
     rows = db.execute(
         "select p.id, st_x(p.location), st_y(p.location), p.confidence, n.number || n.suffix, n.side, n.street_id"
         " from place.property p left join place.address_number n on n.property_id = p.id and n.superseded_at is null"
-        " where p.id = any(%s) and p.merged_into is null"
-        " order by n.street_id nulls last, n.distance_m, n.number, n.suffix, p.id", (list(buildings),)).fetchall()
+        " left join place.street s on s.id = n.street_id where p.id = any(%s) and p.merged_into is null"
+        " order by s.osm_way_ids nulls last, n.distance_m, n.number, n.suffix, st_x(p.location), st_y(p.location)",
+        (list(buildings),)).fetchall()
     streets, at = [], {}
     for street_id, source, name, kind, ways in db.execute(
-            "select id, name_source, name, street_type, osm_way_ids from place.street where id = any(%s) order by id",
+            "select id, name_source, name, street_type, osm_way_ids from place.street where id = any(%s)"
+            " order by osm_way_ids, st_x(numbering_start), st_y(numbering_start)",
             (list({row[6] for row in rows if row[6]}),)):
         at[street_id] = len(streets)
         streets.append({"name": lang.display(kind, name) if source == "generated" else None, "ways": ways})

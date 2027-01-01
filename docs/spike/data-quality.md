@@ -10,7 +10,7 @@ Spike section B, measured in milestone 4 on 1 January 2027. Labels as in [result
 ## The three findings that matter
 
 1. **Building outlines do not show compounds.** Against 2,217 compounds whose wall a mapper drew, grouping buildings by roads and spacing found exactly one compound in 37 % of cases. It split the compound in 33 % and merged it with a neighbour in 30 %. Other distances give the same picture. **Tested**
-2. **The door numbers that Ouagadougou has today are distances in metres.** On the four streets where OpenStreetMap has two or more of them, the difference between two door numbers is the distance between the doors in metres, within 30 %, for 28 of 29 pairs (middle value 0.97 per metre). **Tested, on a very small sample**
+2. **The door numbers that Ouagadougou has today may be distances in metres.** On one street with eight doors in OpenStreetMap, the difference between two door numbers is the distance between the doors in metres, within 30 %, for all 27 pairs. Three other streets have two doors each: one pair fits, one does not, one cannot be compared. So **one street** shows the system, and nothing is known about the others. **Tested, far too small a sample to be sure**
 3. **The city is renewing its addresses.** A press article of 2 April 2025 says that the Commune, with European Union support, numbers street by street and door by door: arrondissements 1 and 2 done, 5 and 12 starting, about 2,277 streets and 43,000 doors. **Documentation-based:** [one article](https://burkina24.com/?p=399906), not confirmed with the Commune. It does not say which numbering method is used, and names neither Gounghin nor Nioko.
 
 What follows from them is in "What this means" at the end.
@@ -83,7 +83,7 @@ Nothing is known. No source gives entrances, so a property goes to its nearest s
 
 ## B5. House numbers
 
-In the test run 6,255 properties in Gounghin received a number, on 215 streets, and 12,435 in Nioko 2 on 776. On every street the numbers are unique, on the right side and rise with the distance. **Tested**, also by measuring 836 streets again on OpenStreetMap's own road lines.
+In the test run 6,255 properties in Gounghin received a number, on 215 streets, and 12,435 in Nioko 2 on 776. On every street the numbers are unique, odd on the left and even on the right, and rise with the distance. **Tested**, also by measuring 836 streets again on OpenStreetMap's own road lines. Left and right are those of the longest line of a street. On a side branch that has the same name they can look mixed: one named street in Gounghin has such a branch, 533 m long with 21 numbers (counted once with a separate script).
 
 | Measure | Gounghin | Nioko 2 |
 | --- | --- | --- |
@@ -114,9 +114,11 @@ With numbers in sequence, one wrong compound moves every number after it. With d
 
 The districts were numbered with the extract of 1 January 2025 and then run again with that of 1 January 2026. None of 18,715 numbers, 978 streets and 19,771 properties changed. One street and two numbers were added. Four tasks for an administrator were opened: three streets lost a part of their road, and one lost all of it. **Tested**
 
+The same was done with one building in ten missing in the first year and all of them in the second. 1,159 properties received a number later. 1,088 of them stand on a street of simple shape and could be measured again on the road as it was in 2025: none is more than 10 m off, on the wrong side or out of order. One property waits for an administrator because its road has changed just there, and 78 because no number is free before the first one. **Tested**
+
 ## What this means
 
 - **No permanent number should be given on today's candidates.** The threshold of 0.05 that the test run uses exists to fill a labelled preview. Most of the compounds behind those numbers are probably not exact. What the threshold should be for real use is a decision for the project owner, after T10.
 - **A better source for compounds is needed:** the Commune's survey, the cadastre, or residents who confirm their own compound when they subscribe. They are in the backlog.
-- **Distance-based numbers would suit this data much better** and match the numbers already on Ouagadougou's doors. ADR 0014 proposes them. The decision is the project owner's.
+- **Distance-based numbers would suit this data much better**, because a wrong compound would change only its own number. Whether they also match the numbers on Ouagadougou's doors is not known. ADR 0014 proposes them. The decision is the project owner's.
 - **The Commune should be asked** which districts it is numbering and how to receive its data. Government numbers take precedence, so a generated number on a street that the city numbers next year would be in its way.
