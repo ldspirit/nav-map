@@ -1,5 +1,5 @@
-"""A hand-made town for the tests of milestone 4: roads, walls and buildings drawn in metres
-round a point in Burkina Faso, stored in real test databases."""
+"""Databases for the tests of milestone 4: the two real districts, and a hand-made town with
+roads, walls and buildings drawn in metres round a point in Burkina Faso."""
 
 from __future__ import annotations
 
@@ -13,9 +13,13 @@ import pyarrow as pa
 import pyarrow.parquet
 from pyproj import Transformer
 
-from addressing.area import Area, District, FootprintSource
+from addressing.area import Area, District, FootprintSource, load_area
 from addressing.footprints import COLUMNS
 from addressing.job import Summary, run_district
+
+from mapdata.database import import_extract
+from mapdata.osmread import data_timestamp, read_extract
+from mapdata.pack import sha256
 
 PIPELINE = Path(__file__).resolve().parents[1]
 ADMIN = os.environ.get("NAVMAP_TEST_ADMIN_URL", "")
@@ -25,6 +29,11 @@ TO_LONLAT = Transformer.from_crs(PROJECTION, 4326, always_xy=True).transform
 ORIGIN = TO_METRES(-1.5, 12.4)
 DOWNLOAD = "0" * 64  # stands for the checksum of the building file
 
+#: For labelled test data only. Candidates found by spacing have a confidence of 0.11 to 0.48.
+#: Numbering them is right for a preview and far too low for permanent numbers: no value for
+#: real use has been decided (data-quality report, docs/spike/data-quality.md).
+TEST_CONFIDENCE, TEST_ATTACH_M = 0.05, 50
+
 
 def fresh_databases() -> dict[str, str]:
     """Empty, migrated test databases. Every call throws the previous ones away."""
@@ -32,6 +41,28 @@ def fresh_databases() -> dict[str, str]:
                           capture_output=True, text=True)
     assert made.returncode == 0, made.stderr
     return json.loads(made.stdout.splitlines()[-1])
+
+
+def change_settings(urls: dict[str, str], confidence: float, attach_m: int, reason: str) -> None:
+    with psycopg.connect(urls["platformApp"]) as db:
+        for key, value in (("compound_confidence", confidence), ("street_attach_distance", attach_m)):
+            db.execute("select ops.change_setting(%s, 'BF', %s::jsonb, 'system', null, %s)", (key, str(value), reason))
+
+
+def load_extract(urls: dict[str, str], pbf: Path, work: Path) -> None:
+    """Puts an OpenStreetMap extract of the country into the test database, as a refresh does."""
+    staging = work / f"{pbf.stem}.sqlite"
+    if not staging.is_file():
+        read_extract(pbf, staging)
+    import_extract(urls["import"], "testing", "burkina-faso", "https://download.geofabrik.de/", sha256(pbf),
+                   data_timestamp(pbf), staging)
+
+
+def run_districts(urls: dict[str, str], buildings: Path) -> dict[str, Summary]:
+    """Numbers the two real districts with the settings for test data."""
+    area = load_area("burkina-faso")
+    return {district.key: run_district(urls["platformApp"], urls["app"], "testing", area, district, buildings)
+            for district in area.districts}
 
 
 def lonlat(x: float, y: float) -> tuple[float, float]:
@@ -102,11 +133,7 @@ class Town:
         pyarrow.parquet.write_table(table, self.file)
 
     def settings(self, confidence: float, attach_m: int) -> None:
-        with psycopg.connect(self.urls["platformApp"]) as db:
-            db.execute("select ops.change_setting('compound_confidence', 'BF', %s::jsonb, 'system', null, 'test town')",
-                       (str(confidence),))
-            db.execute("select ops.change_setting('street_attach_distance', 'BF', %s::jsonb, 'system', null, 'test town')",
-                       (str(attach_m),))
+        change_settings(self.urls, confidence, attach_m, "test town")
 
     def run(self) -> Summary:
         return run_district(self.urls["platformApp"], self.urls["app"], "testing", self.area, self.district, self.file)

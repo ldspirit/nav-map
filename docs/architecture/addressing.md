@@ -1,0 +1,72 @@
+# Street names and house numbers
+
+- Status: Milestone 4, for review
+- Date: 2027-01-01
+- Code: `services/pipeline/addressing`, `services/address-preview`, the migration `20270103000100_addressing.sql`
+- Decisions: ADR 0010 (compounds), ADR 0013 (rules), ADR 0014 (proposal, not decided)
+
+**Everything produced so far is test data.** It exists only in databases that are deleted after a run, and in a private export on the build machine. No number is assigned for real use, and no setting for real use is decided.
+
+## One run
+
+`python -m addressing run` numbers one or both districts. Each district is one transaction: all of it is stored, or nothing.
+
+| Step | What happens | File |
+| --- | --- | --- |
+| 1 | Building outlines of the district are loaded, each with its source, licence and date | `footprints.py` |
+| 2 | Outlines without a property are put into candidate compounds, each with a confidence | `compounds.py` |
+| 3 | Roads of the current OpenStreetMap extract form streets. Stored streets are found again by their way numbers | `streets.py`, `osmdata.py` |
+| 4 | Each candidate above the country's threshold goes to its nearest street. The others stay without a number | `job.py` |
+| 5 | Streets that have house numbers in OpenStreetMap are left out and listed | `job.py` |
+| 6 | New streets get a start, direction, type and name, and their properties are numbered. Later properties follow the rules of ADR 0013 | `naming.py`, `numbering.py` |
+| 7 | Every case that the rules leave open becomes a task for an administrator | `place.review_task` |
+
+- The run reads the OpenStreetMap database and writes the platform database. Nothing is copied from the first to the second: a street refers to its roads by way number.
+- It prints counts, never a name or a number.
+- The same input gives the same names and numbers. A second run changes nothing.
+- Two settings per country decide what is numbered: `compound_confidence` and `street_attach_distance`. They have no default, so a run without them stops.
+
+## Building outlines
+
+Google Open Buildings, version 3, taken under CC BY 4.0. The area file names the download with its size and SHA-256. A file that differs is refused. Outlines with a confidence below 0.75 are not loaded. An outline that covers at least half of a stored one from another source is the same building and is not stored again.
+
+## Candidate compounds
+
+| Evidence | Confidence |
+| --- | --- |
+| A closed wall that a mapper drew, 100 to 3,000 m² | 0.9. Not measured: a person saw the wall |
+| Buildings of one road block that are less than 1 m apart, nearest other building at least 10 m away | 0.48 |
+| The same, nearest other building 8 to 10 m away | 0.20 |
+| The same, nearest other building less than 8 m away | 0.11 |
+| A group that covers more than 1,500 m² | 0.02. Too large for one compound |
+
+The three values in the middle are measured, not chosen: the share of such groups that were exactly one real compound in the sample of walled compounds ([data quality](../spike/data-quality.md)). A road or a wall between two buildings always separates them.
+
+A group is a **candidate**. It is not a parcel, and nothing in the product may say so until people have checked samples (roadmap, M4 T10).
+
+## What the database enforces
+
+- One property per street, number and letter, for ever, also after a number is withdrawn.
+- No change of a stored number, or of a street's name, type or direction.
+- A merge, split, correction or withdrawal goes through a function that writes the audit event (ADR 0013).
+- `place.public_house_number` is the only view for anything public. It holds the numbers of properties where somebody's address is active or in its grace period. A reserved number is not in it.
+- One record per object of a dataset, so loading a file twice adds nothing.
+
+## The private preview
+
+`scripts/address-preview.sh build` makes the addresses of both districts in databases that exist only meanwhile, and writes an export into the ignored folder `data/address-preview`. `scripts/address-preview.sh serve` shows it at `http://127.0.0.1:8790`.
+
+- The server listens on this machine's own address and answers only under this machine's names.
+- The test-data label is part of the page, above the map and across it. No button hides it. The server does not start with files that lack the label.
+- Generated data and OpenStreetMap roads are in separate files. The page draws them together by way number (ADR 0008).
+- The public map page of milestone 2 has no part in it. A test searches that page and every committed file for the generated addresses.
+- The export has two lists per district for the check by a person: 50 compounds and 50 entrances, chosen at random and always the same. The answers go into the last columns, and `python -m addressing rates <list>` gives the error rate with its margin. The first column opens the property in the preview.
+
+## Limits
+
+- **Compounds:** see the data-quality report. This is the main risk of the whole addressing idea.
+- **Entrances** are not known. A property goes to the nearest street, which may not be the one its door faces.
+- **Streets cut by the edge of a district** start their numbers inside it (ADR 0013).
+- **Rural rules, vacant land and learning from regional patterns** of the requirements are not built. Both test districts are urban.
+- **Lane, avenue and crescent** are read from the road class and shape, because OpenStreetMap rarely has a width here.
+- **Names in local languages** need a native speaker for the list and for the filter.

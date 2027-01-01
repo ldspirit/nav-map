@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>DONNÉES DE TEST – aperçu privé des adresses</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <header>
+      <p id="label"><strong>DONNÉES DE TEST</strong> Noms et numéros produits automatiquement, sans valeur officielle.
+        Aperçu privé : ne pas diffuser.</p>
+      <div id="districts" role="group" aria-label="Quartier"></div>
+      <p id="position"></p>
+    </header>
+    <main>
+      <div id="map" role="region" aria-label="Carte"></div>
+      <p class="mark" aria-hidden="true">DONNÉES DE TEST</p>
+    </main>
+    <p id="notice" role="status" hidden></p>
+    <section id="place" aria-live="polite" hidden>
+      <button id="close" type="button">Fermer</button>
+      <h1 id="address"></h1>
+      <ul id="facts"></ul>
+    </section>
+    <details id="about">
+      <summary>Légende et limites</summary>
+      <ul>
+        <li><span class="key reserved"></span> Numéro réservé. Il n’est visible que dans cet aperçu.</li>
+        <li><span class="key review"></span> Regroupement trop incertain : à vérifier, pas de numéro.</li>
+        <li><span class="key no_number"></span> Pas de numéro : aucune rue proche, ou rue qui a déjà des numéros.</li>
+        <li><span class="name">Rue en violet</span> : nom produit automatiquement. En gris : nom d’OpenStreetMap.</li>
+      </ul>
+      <p>Les bâtiments sont regroupés d’après leur espacement. Sur les concessions murées de Ouagadougou qui ont servi
+        de mesure, une sur trois environ était reconnue exactement. Une propriété affichée ici n’est donc pas une
+        parcelle.</p>
+      <p id="sources"></p>
+    </details>
+    <script type="module" src="page.js"></script>
+  </body>
+</html>

@@ -4,7 +4,6 @@ database, which refers to a road by its way number (ADR 0008)."""
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from dataclasses import dataclass
 from typing import Callable
@@ -15,10 +14,8 @@ from shapely.geometry import LineString
 
 from mapdata.database import assert_osm_database
 
-from .area import AddressingError, Bounds
+from .area import AddressingError, Bounds, NAME_REACH_M, widened
 from .streets import Point, Way
-
-NAME_REACH_M = 5500.0  # a little more than the 5 km in which a street name must be unique
 
 
 @dataclass
@@ -28,14 +25,7 @@ class OsmData:
     node_use: Counter  # how many roads meet at each node
     walls: list[LineString]  # in metres
     addresses: list[tuple[str, str, Point]]  # house number, street name or "", position in metres
-    names: list[tuple[str, Point]]  # every named road within 5 km: name and a point of it, in metres
-
-
-def widened(bounds: Bounds, metres: float) -> Bounds:
-    west, south, east, north = bounds
-    d_lat = metres / 111_320
-    d_lon = metres / (111_320 * math.cos(math.radians((south + north) / 2)))
-    return west - d_lon, south - d_lat, east + d_lon, north + d_lat
+    names: list[tuple[str, LineString]]  # every named road within NAME_REACH_M, in metres
 
 
 def read_osm(url: str, environment: str, osm_area: str, bounds: Bounds, reach_m: float,
@@ -72,7 +62,7 @@ def read_osm(url: str, environment: str, osm_area: str, bounds: Bounds, reach_m:
     for way_id, kind, name, tags, wkb, within_reach in roads:
         nodes, line = metres(wkb)
         if name:
-            names.append((name, line[len(line) // 2]))
+            names.append((name, LineString(line)))
         if within_reach:
             ways.append(Way(way_id, kind, name, tags or {}, nodes, line))
             node_use.update(set(nodes))

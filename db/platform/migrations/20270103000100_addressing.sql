@@ -5,6 +5,7 @@ create unique index provenance_dataset_object on place.provenance (source, sourc
   where source in ('open_buildings', 'satellite_dataset', 'government');
 
 create index street_label on place.street using gist (label_point);
+create index street_ways on place.street using gin (osm_way_ids);
 
 -- A road can grow at the end where its numbers start. A property there lies before that
 -- start, so its distance along the street is below zero (ADR 0013).
@@ -259,5 +260,6 @@ drop view place.public_house_number;
 drop table place.review_task;
 alter table place.address_number
   add constraint address_number_distance_m_check check (distance_m >= 0);
+drop index place.street_ways;
 drop index place.street_label;
 drop index place.provenance_dataset_object;

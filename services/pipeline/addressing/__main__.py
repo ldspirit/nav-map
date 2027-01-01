@@ -1,7 +1,9 @@
 """Commands:
 
-    python -m addressing fetch --area burkina-faso
-    python -m addressing run   --area burkina-faso [--district gounghin]
+    python -m addressing fetch   --area burkina-faso
+    python -m addressing run     --area burkina-faso [--district gounghin]
+    python -m addressing preview --area burkina-faso --out <empty folder>
+    python -m addressing rates <filled-in check list>...
 
 Settings come from the environment: NAVMAP_ENV, NAVMAP_BUILDINGS (folder for the building
 files), NAVMAP_PLATFORM_URL (the proprietary database) and NAVMAP_OSM_URL (the
@@ -67,21 +69,33 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="addressing", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("fetch", "run"):
+    for name in ("fetch", "run", "preview"):
         command = commands.add_parser(name)
         command.add_argument("--area", required=True)
         if name == "run":
             command.add_argument("--district")
+        if name == "preview":
+            command.add_argument("--out", type=Path, required=True)
+    commands.add_parser("rates").add_argument("sheets", type=Path, nargs="+")
     args = parser.parse_args()
     try:
+        if args.command == "rates":
+            from .preview import rates
+            for sheet in args.sheets:
+                print(f"{sheet.name}: {json.dumps(rates(sheet))}")
+            return 0
         area = load_area(args.area)
         if args.command == "fetch":
             out = fetch(area, Path(setting("NAVMAP_BUILDINGS")))
             print(json.dumps({"buildings": footprints.count(out)}))
             return 0
-        from .job import run_district
         environment = setting("NAVMAP_ENV")
         platform, osm = setting("NAVMAP_PLATFORM_URL"), setting("NAVMAP_OSM_URL")
+        if args.command == "preview":
+            from .preview import export_preview
+            print(json.dumps(export_preview(platform, osm, environment, area, args.out)))
+            return 0
+        from .job import run_district
         extracted = building_file(area, Path(setting("NAVMAP_BUILDINGS")))
         for district in ([area.district(args.district)] if args.district else area.districts):
             print(json.dumps(run_district(platform, osm, environment, area, district, extracted).as_dict()))

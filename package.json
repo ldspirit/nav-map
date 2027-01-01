@@ -2,6 +2,6 @@
   "name": "nav-map",
   "private": true,
   "type": "module",
-  "workspaces": ["services/api", "services/map-page"],
+  "workspaces": ["services/api", "services/map-page", "services/address-preview"],
   "engines": { "node": ">=24" }
 }

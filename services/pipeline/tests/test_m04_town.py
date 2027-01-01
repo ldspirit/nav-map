@@ -47,7 +47,8 @@ DISTRICT = District("old-town", "Old town", bounds(-500, -600, 1300, 500), "arbr
 @pytest.fixture
 def town(tmp_path) -> Town:
     if not ADMIN:
-        print("\nBLOCKED-TEST T1-T8 needs PostgreSQL with PostGIS. Set NAVMAP_TEST_ADMIN_URL.")
+        for test in ("T1", "T2", "T7"):
+            print(f"\nBLOCKED-TEST {test} needs PostgreSQL with PostGIS. Set NAVMAP_TEST_ADMIN_URL.")
         pytest.skip("no database")
     made = Town(fresh_databases(), tmp_path, DISTRICT)
     made.roads(ROADS, WALLS, ADDRESSES)
@@ -89,7 +90,8 @@ def test_T1_T3_T8_first_run(town):
     # T8: the street that already has house numbers is left alone and listed.
     assert town.number("g_house") is None and summary.on_street_with_numbers == 1
     assert town.tasks() == [("street_has_existing_numbers", "way")]
-    assert town.sql("select details from place.review_task")[0][0] == {"numbers_in_openstreetmap": 2, "ways": 1}
+    assert town.sql("select details from place.review_task")[0][0] == {
+        "numbers_in_openstreetmap": 2, "government_numbers": 0, "ways": 1}
     # No public view shows a reserved number. One appears when somebody's address is active.
     assert town.sql("select count(*) from place.public_house_number", role="platformApp") == [(0,)]
     unit = town.sql("insert into place.unit (property_id, kind) values (%s, 'residential') returning id",
@@ -143,6 +145,21 @@ def test_T6_a_second_run_and_a_fresh_start_give_the_same(town, tmp_path):
     other.settings(0.3, 50)
     other.run()
     assert {house: other.address(house) for house in HOUSES} == addresses
+
+
+def test_T8_a_street_with_government_numbers_is_left_to_an_administrator(town):
+    town.run()
+    stored = town.stored()
+    street = town.sql("select street_id from place.address_number where property_id = %s", town.property_of("e_r500"))[0][0]
+    town.sql("insert into place.address_number (street_id, property_id, source, number, side, distance_m)"
+             " values (%s, %s, 'government', 101, 'right', 700)", street, town.property_of("lonely"))
+    town.build(e_mid=(648, -410, 4, 4))  # without the government's number it would be 3A
+    summary = town.run()
+    assert town.number("e_mid") is None and summary.on_street_with_numbers == 2 and summary.numbers_new == 0
+    assert town.sql("select details, street_id from place.review_task where kind = 'street_has_existing_numbers'"
+                    " and street_id is not null") == [
+        ({"numbers_in_openstreetmap": 0, "government_numbers": 1, "ways": 1}, street)]
+    assert [row for row in town.stored() if row in stored] == stored
 
 
 def test_T7_properties_that_arrive_later(town):

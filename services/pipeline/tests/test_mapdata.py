@@ -56,6 +56,9 @@ def extract(tmp_path):
             (23, [1, 2, 3, 4, 1], {"building": "yes", "amenity": "hospital", "name": "Clinique"}),
             (24, [1, 2, 3, 1], {"building": "no"}),
             (25, [1, 2, 3, 4, 1], {}),
+            (26, [1, 2, 3, 4, 1], {"barrier": "wall"}),
+            (27, [1, 2], {"barrier": "hedge"}),
+            (28, [1, 2], {"barrier": "kerb"}),
         ):
             out.add_way(osmium.osm.mutable.Way(id=number, nodes=points, tags=tags))
         out.add_relation(osmium.osm.mutable.Relation(
@@ -78,6 +81,9 @@ def test_reading_keeps_what_the_platform_uses(extract, tmp_path):
         ("relation", 30, "office=government", "Hall", "")]
     assert db.execute("select lon, lat from place where osm_id = 23").fetchone() == pytest.approx((-1.495, 12.305))
     assert db.execute("select osm_type, osm_id from building order by 2").fetchall() == [("way", 23), ("relation", 30)]
+
+    # Walls help to find compounds (milestone 4). They are kept, and are not among the counts.
+    assert db.execute("select way_id, kind from barrier order by 1").fetchall() == [(26, "wall"), (27, "hedge")]
 
     assert build_search(tmp_path / "out.sqlite", AREA, tmp_path / "search.sqlite") == 6  # 4 places, 1 street, 1 address
     search = sqlite3.connect(tmp_path / "search.sqlite")

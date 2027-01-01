@@ -1,0 +1,35 @@
+:root { --ink: #1d2b36; --soft: #5b6b77; --line: #d5dce1; --own: #6b2fa0; --warn: #b3261e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; height: 100dvh; color: var(--ink); background: #fff; font: 16px/1.4 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+button { min-height: 44px; color: inherit; font: inherit; cursor: pointer; }
+
+/* The label never scrolls away and has no button that hides it. */
+#label { margin: 0; padding: 8px 12px; color: #fff; background: var(--warn); font-size: 14px; }
+#label strong { display: block; font-size: 18px; letter-spacing: 0.06em; }
+#districts { display: flex; gap: 8px; padding: 8px 12px 0; }
+#districts button { flex: 1; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+#districts button[aria-pressed="true"] { border-color: var(--own); color: var(--own); font-weight: 600; }
+#position { margin: 0; padding: 4px 12px 8px; color: var(--soft); font-size: 14px; }
+
+main { position: relative; flex: 1; min-height: 180px; }
+#map { position: absolute; inset: 0; }
+/* Across the map, so that a picture of a part of it is labelled too. */
+.mark {
+  position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; overflow: hidden;
+  color: rgb(179 38 30 / 22%); font-size: clamp(28px, 9vw, 72px); font-weight: 700; white-space: nowrap;
+  pointer-events: none; transform: rotate(-18deg);
+}
+#notice { margin: 0; padding: 8px 12px; background: #fff5d9; }
+#place { position: relative; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+#place h1 { margin: 0 80px 4px 0; font-size: 20px; }
+#place ul, #about ul { margin: 0; padding-left: 18px; }
+#close { position: absolute; inset: 4px 4px auto auto; border: 0; background: none; color: var(--own); }
+#about { max-height: 40dvh; padding: 0 12px; overflow-y: auto; border-top: 1px solid var(--line); font-size: 14px; }
+#about summary { padding: 12px 0; cursor: pointer; }
+.key { display: inline-block; width: 14px; height: 14px; border: 1px solid #0003; vertical-align: -2px; }
+.reserved { background: #cdb4e6; }
+.review { background: #f2b36b; }
+.no_number { background: #c9ced2; }
+.name { color: var(--own); font-weight: 600; }

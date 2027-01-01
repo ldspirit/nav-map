@@ -7,7 +7,7 @@ Steps, all in one transaction of the proprietary database:
 3. form streets from the roads of the current OpenStreetMap extract, and find again the
    streets that are already stored (streets.py, ADR 0013);
 4. attach each candidate above the confidence threshold to its nearest street;
-5. leave out streets that already have house numbers in OpenStreetMap;
+5. leave out streets that already have house numbers, the government's or any in OpenStreetMap;
 6. give a new street its direction, type and name, and number its properties; give a later
    property of a stored street a number by the rules for later properties (numbering.py);
 7. open an administrator task for every case the rules leave open.
@@ -32,14 +32,13 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point as ShapelyPoint
 
 from . import footprints as building_files
-from .area import AddressingError, Area, District
+from .area import AddressingError, Area, District, NAME_REACH_M, ROAD_REACH_M, widened
 from .compounds import Rules, group
 from .naming import NamingError, key as name_key, language, next_name, UNIQUE_WITHIN_M
 from .numbering import Assignment, Located, NumberingError, assign_later, assign_numbers, locate
 from .osmdata import OsmData, read_osm
 from .streets import StreetLine, chain_ways, join_named, orient, start_at, street_type
 
-ROAD_REACH_M = 2000.0  # roads this far round the district are read, so that a street is whole
 NAMED_WITHIN_M = 150.0  # an existing house number belongs to a street of its name this near
 UNNAMED_WITHIN_M = 30.0  # without a street name, it belongs to the road it stands at
 DUPLICATE_SHARE = 0.5  # an outline that covers this much of a stored one is the same building
@@ -205,14 +204,14 @@ class Run:
     def form_streets(self, osm: OsmData) -> None:
         lines = join_named(chain_ways(osm.ways))
         of_way = {way: index for index, line in enumerate(lines) for way in line.all_ways}
-        west, south, east, north = self.district.bounds
-        reach = ROAD_REACH_M / 100_000  # degrees, generous
+        # The stored streets that have one of these roads, and those that stand here without one.
         stored = self.db.execute(
-            "select id, name_source, street_type, direction, st_x(numbering_start), st_y(numbering_start),"
-            f" osm_way_ids from place.street where country = %s and label_point && {BOX} order by id",
-            (self.area.country, west - reach, south - reach, east + reach, north + reach)).fetchall()
+            "select id, name_source, direction, st_x(numbering_start), st_y(numbering_start), osm_way_ids"
+            f" from place.street where country = %s and (osm_way_ids && %s::bigint[] or label_point && {BOX})"
+            " order by id",
+            (self.area.country, list(of_way), *widened(self.district.bounds, ROAD_REACH_M / 2))).fetchall()
         claims = []
-        for street_id, source, _, direction, lon, lat, ways in stored:
+        for street_id, source, direction, lon, lat, ways in stored:
             shared = Counter(of_way[way] for way in ways if way in of_way)
             if not shared:
                 x, y = self.to_metres(lon, lat)
@@ -239,6 +238,8 @@ class Run:
                               {"ways_lost": lost, "ways_new": len(set(now) - set(ways))}, street_id)
             if source == "generated" and line.name:
                 self.task("street_named_in_openstreetmap", f"street:{street_id}", start, {}, street_id)
+            if source == "openstreetmap" and not line.name:
+                self.task("street_road_changed", f"street:{street_id}", start, {"name_lost": True}, street_id)
         for index, line in enumerate(lines):
             if index not in self.stored:
                 orient(line)  # a street that is not stored yet gets its start and direction here
@@ -300,12 +301,14 @@ class Run:
         return attached
 
     def streets_with_numbers(self, osm: OsmData, parts, part_line, tree) -> set[int]:
-        """Streets on which OpenStreetMap already has house numbers. They are not numbered here:
-        whether those numbers come from the government is for an administrator to find out."""
-        counts: Counter = Counter()
-        if tree is None:
-            return set()
-        for _, street, at in osm.addresses:
+        """Streets that already have house numbers. They are not numbered here. A stored number
+        says whether it is the government's. For one in OpenStreetMap, an administrator finds out."""
+        government = dict(self.db.execute(
+            "select street_id, count(*) from place.address_number where source = 'government'"
+            " and superseded_at is null and street_id = any(%s) group by 1",
+            ([street_id for street_id, _ in self.stored.values()],)).fetchall())
+        counts: Counter = Counter({index: 0 for index, (street_id, _) in self.stored.items() if street_id in government})
+        for _, street, at in osm.addresses if tree is not None else ():
             point = ShapelyPoint(at)
             near = [(parts[int(i)].distance(point), part_line[int(i)])
                     for i in tree.query(point, "dwithin", NAMED_WITHIN_M)]
@@ -319,14 +322,16 @@ class Run:
             street_id = self.stored[index][0] if index in self.stored else None
             subject = f"street:{street_id}" if street_id else f"way:{min(line.all_ways)}"
             self.task("street_has_existing_numbers", subject, (middle.x, middle.y),
-                      {"numbers_in_openstreetmap": count, "ways": len(line.all_ways)}, street_id)
+                      {"numbers_in_openstreetmap": count, "government_numbers": government.get(street_id, 0),
+                       "ways": len(line.all_ways)}, street_id)
         return set(counts)
 
     # ---- step 6
 
     def number(self, osm: OsmData, attached: dict[int, list[tuple[uuid.UUID, Located]]]) -> None:
         lang = language(self.area.language)
-        taken = self.names_nearby(osm)
+        in_osm, osm_roads = [name_key(name) for name, _ in osm.names], STRtree([line for _, line in osm.names])
+        taken = self.generated_names()
         rows = []  # street, property, number, suffix, side, distance
 
         def keep(street_id: uuid.UUID, assignments: list[Assignment], who: dict[str, uuid.UUID]) -> None:
@@ -359,6 +364,7 @@ class Run:
             name = None
             if not line.name:
                 near = {k for k, x, y in taken if math.hypot(x - middle.x, y - middle.y) <= UNIQUE_WITHIN_M}
+                near |= {in_osm[int(i)] for i in osm_roads.query(middle, "dwithin", UNIQUE_WITHIN_M)}
                 try:
                     name = next_name(lang, self.district.theme, kind, near)
                 except NamingError:
@@ -386,16 +392,11 @@ class Run:
         self.summary.numbers_new = len(rows)
         self.summary.numbers += len(rows)
 
-    def names_nearby(self, osm: OsmData) -> list[tuple[str, float, float]]:
-        """The keys of the street names that exist round the district, with their position."""
-        taken = [(name_key(name), x, y) for name, (x, y) in osm.names]
-        west, south, east, north = self.district.bounds
-        reach = 0.07  # degrees: more than 5 km
-        for name, lon, lat in self.db.execute(
-                "select name, st_x(label_point), st_y(label_point) from place.street where name_source = 'generated'"
-                f" and label_point && {BOX}", (west - reach, south - reach, east + reach, north + reach)):
-            taken.append((name_key(name), *self.to_metres(lon, lat)))
-        return taken
+    def generated_names(self) -> list[tuple[str, float, float]]:
+        """The keys of the names generated before round the district, and where those streets are."""
+        return [(name_key(name), *self.to_metres(lon, lat)) for name, lon, lat in self.db.execute(
+            "select name, st_x(label_point), st_y(label_point) from place.street where name_source = 'generated'"
+            f" and label_point && {BOX}", widened(self.district.bounds, NAME_REACH_M))]
 
     # ---- the whole run
 
