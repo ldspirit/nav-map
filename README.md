@@ -17,10 +17,23 @@ This repository is the only repository for the new build. No code is reused from
 | Master requirements, Revision 3.2 (frozen) | [docs/requirements/requirements-rev-3.2.md](docs/requirements/requirements-rev-3.2.md) |
 | Backlog of future improvements | [docs/requirements/backlog.md](docs/requirements/backlog.md) |
 | Technical architecture, Version 1.0 | [docs/architecture/architecture-v1.0.md](docs/architecture/architecture-v1.0.md) |
+| Database design | [docs/architecture/database-design.md](docs/architecture/database-design.md) |
 | Architecture decision records | [docs/adr/](docs/adr/) |
 | Version 1.0 roadmap | [docs/roadmap-v1.md](docs/roadmap-v1.md) |
 | Technical spike plan | [docs/spike/plan.md](docs/spike/plan.md) |
 | Technical spike results | [docs/spike/results.md](docs/spike/results.md) |
+
+## Working on it
+
+Needs Linux, `uv` and, for the database tests, PostgreSQL with PostGIS. Everything else is installed inside the project.
+
+```bash
+scripts/setup.sh          # install the pinned packages into .venv and node_modules
+scripts/accept.sh M1      # run the tests of milestone 1
+scripts/accept.sh M1 T3   # run one acceptance test
+```
+
+The database tests need `NAVMAP_TEST_ADMIN_URL`, an administrator address of a PostgreSQL server used only for tests. They drop and recreate the two `navmap_*_testing` databases.
 
 ## Rules for this repository
 

@@ -1,0 +1,91 @@
+# Database design
+
+- Status: Milestone 1, for review
+- Date: 2027-01-01
+- Source of truth: the migrations in `db/platform/migrations` and `db/osm/migrations`. This document explains them.
+
+## Two databases
+
+| Database | Holds | Never holds |
+| --- | --- | --- |
+| `navmap_platform_<environment>` | Properties, units, streets, numbers, P-numbers, people, billing, settings, audit | Rows copied from OpenStreetMap |
+| `navmap_osm_<environment>` | Roads, places, buildings and addresses from OpenStreetMap | Anything the platform generated |
+
+- The platform refers to OpenStreetMap only by way number or coordinates (ADR 0008).
+- A street whose name belongs to OpenStreetMap has no name in the platform database, only its way numbers. The name is looked up when needed.
+- `openstreetmap` is not an accepted source for a platform object.
+
+## Roles
+
+| Role | Can do |
+| --- | --- |
+| Owner, one per database | Owns the tables and runs migrations. Services never use it |
+| `app` | Everyday reads and writes. Cannot read the audit log, change a state, or write a setting directly |
+| `state` (platform only) | The only role that changes the state of a unit or P-number. Used by the state service in M5 |
+
+Each environment has its own login roles and passwords. A role can connect only to its own database.
+
+## Platform database
+
+The schemas separate places from people. No table in `place` refers to a person, so deleting a person never touches a property.
+
+### `place`
+
+| Table | Holds | Main rules |
+| --- | --- | --- |
+| `provenance` | Source, licence and date | Required by every street, property, footprint and contribution |
+| `street` | Name or OpenStreetMap reference, type, start and direction | Name and direction never change. Generated names have at most 50 characters |
+| `property` | Location, entrance, confidence | Permanent. `merged_into` records a merge |
+| `footprint` | Building outline | Several per property, or none yet (ADR 0010) |
+| `address_number` | Number, suffix, side, distance along the street | One property per street, number and suffix, for ever. Odd on the left and even on the right, except for government numbers |
+| `unit` | Designator, residential or commercial, state | Both kinds can exist in one property |
+| `p_number` | Every P-number issued at a property, and its state | Never issued twice at a property. Residential units only |
+| `contribution` | A proposed object and the decision | A rejection needs a reason |
+
+### `person`
+
+Every row disappears with the account.
+
+| Table | Holds | Main rules |
+| --- | --- | --- |
+| `account` | Contact details, country of residence | An email address or a telephone number is required |
+| `device` | Registered devices | |
+| `occupancy` | The only link between a person and a P-number | One person per P-number |
+| `contribution_author` | Who proposed a contribution | |
+| `verification` | Identity, residential, ownership or business | The badge and the kind must match, so a tenant is never recorded as an owner |
+| `temporary_share` | Hash of the link token, location, expiry | An expiry is required. It has no column for a P-number, unit or property |
+
+### `billing`
+
+| Table | Holds | Main rules |
+| --- | --- | --- |
+| `payer` | Who pays | Separate from the member. Loses its account link when the person is deleted |
+| `plan`, `price` | Plans, and dated prices per country | No price is supplied by a migration |
+| `country_multiplier`, `exchange_rate` | Dated values for the price calculation (M7) | |
+| `family_plan`, `family_member` | One payer, many members | Gives no path to a member's documents or location |
+| `subscription` | Period, and whether it came from a payment, trial or promotion | Points to the unit, which sets the price country |
+| `payment` | Provider reference, status, amount | A provider reference is stored once. Wallet numbers are never stored |
+
+### `ops`
+
+| Table | Holds | Main rules |
+| --- | --- | --- |
+| `environment` | One marker row | A service refuses a database marked as another environment or kind |
+| `setting_definition`, `setting` | Known settings, and their values per country | There are no default values. A missing one is an error |
+| `audit_event` | Actor, action, reason, values before and after | Nobody can change or delete an event |
+| `audit_visible_field` | Fields that the audit log shows in clear | Every other field is redacted |
+
+## OpenStreetMap database
+
+`osm.extract` records each import. Roads, places, buildings and addresses belong to an extract, and one extract per area is current, so a failed import leaves the previous one in use.
+
+## Choices to know about
+
+- **P-numbers of deleted people stay** in `place.p_number`, retired and with no link to the person. Without this, the same number could be issued to somebody else. The legal review (gate G8) should confirm it.
+- **The audit log keeps the account identifier** of a deleted person, which then points to nothing. It keeps only the network part of an internet address.
+- **Free text in an audit reason** is cleaned of email addresses, P-numbers and long digit runs. A person's name cannot be detected, so the admin screens must warn about it (M10).
+- **Payment records survive deletion** without a person. How long they are kept depends on the law of each country.
+- **Audit retention** is not built yet. It comes with the admin dashboard (M10).
+- **Merging properties** that already have activated units needs rules for units and P-numbers. They are decided in M4.
+- **Administrator accounts** and **sessions** are added in M10 and M5.
+- **Kysely** (ADR 0009) is not used yet, because this milestone has only a few fixed queries. It arrives with the first real query code.

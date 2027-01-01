@@ -1,0 +1,4 @@
+# Development packages, installed by scripts/setup.sh into .venv.
+nodejs-wheel-binaries==24.19.0
+pglast==8.9
+pytest==9.2.0

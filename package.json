@@ -1,0 +1,7 @@
+{
+  "name": "nav-map",
+  "private": true,
+  "type": "module",
+  "workspaces": ["services/api"],
+  "engines": { "node": ">=24" }
+}
