@@ -2,7 +2,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { searchItems } from "../public/search.js";
 import { Pack } from "../src/pack.ts";
-import { buildPageServer } from "../src/server.ts";
+import { buildPageServer, parsePoint } from "../src/server.ts";
 import { fakeRouting, MANIFEST, tinyPack } from "./tiny-pack.ts";
 
 const folder = tinyPack();
@@ -57,14 +57,37 @@ describe("server", () => {
       expect((await app.inject({ method, url: "/search?q=musee" })).statusCode).toBe(404);
     }
   });
+  test("it answers under the names of this machine only", async () => {
+    // Otherwise a page of another site could read the answers, by giving its own name this machine's address.
+    const asked = (host: string) => app.inject({ url: "/search?q=musee", headers: { host } });
+    for (const host of ["127.0.0.1:8123", "localhost:8123", "localhost", "[::1]:8123"]) {
+      expect((await asked(host)).statusCode, host).toBe(200);
+    }
+    for (const host of ["evil.example", "evil.example:8123", "127.0.0.1.evil.example", "localhost.evil.example:80"]) {
+      const answer = await asked(host);
+      expect(answer.statusCode, host).toBe(403);
+      expect(answer.body).not.toContain("Musée");
+    }
+  });
   test("tiles", async () => {
     const tile = await app.inject("/tiles/14/8122/7624");
     expect(tile.statusCode).toBe(200);
     expect(tile.headers["content-encoding"]).toBe("gzip");
     expect((await app.inject("/tiles/14/1/1")).statusCode).toBe(204);
-    for (const bad of ["/tiles/15/1/1", "/tiles/a/1/1", "/tiles/3/-1/1", "/tiles/3/1.5/1"]) {
+    for (const bad of ["/tiles/15/1/1", "/tiles/a/1/1", "/tiles/3/-1/1", "/tiles/3/1.5/1", "/tiles/1e1/1/1",
+      "/tiles/0x0e/8122/7624", "/tiles/14/%20/1", "/tiles/14/8122/123456789"]) {
       expect((await app.inject(bad)).statusCode, bad).toBe(400);
     }
+  });
+  test("a position is read in plain decimals, however many a program writes", () => {
+    expect(parsePoint("-1.5268543875,12.361965487500001")).toEqual([-1.5268543875, 12.361965487500001]);
+    const [small, negative] = [1.2345678901234567e-6, -0.012345678901234568];
+    expect(`${small},${negative}`).toBe("0.0000012345678901234567,-0.012345678901234568");
+    expect(parsePoint(`${small},${negative}`)).toEqual([small, negative]);
+    expect(parsePoint("-1,12")).toEqual([-1, 12]);
+    const bad = ["1e-7,12.3", "-1.5,12.3,4", "-1.5;12.3", "1234,12", "-1.5,123", "-1.,12", " -1.5,12.3",
+      `-1.${"1".repeat(23)},12`, "", undefined];
+    for (const text of bad) expect(parsePoint(text), String(text)).toBeUndefined();
   });
   test("routes", async () => {
     const url = "/route?from=-1.5197,12.3714&to=-1.5061,12.3835";
@@ -72,9 +95,13 @@ describe("server", () => {
     expect(route).toMatchObject({ distance_m: 4200, duration_s: 540, language: "fr-FR" });
     expect(route.line).toEqual([[-1.52, 12.37], [-1.51, 12.38]]);
     expect(routing.asked.at(-1)).toMatchObject({ costing: "pedestrian", language: "fr-FR" });
+    // A found place can be routed to exactly as the search returns it.
+    const found = pack.search("yalgado")[0]!;
+    expect(String(found.lat).split(".")[1]!.length).toBeGreaterThan(9);
+    expect((await app.inject(`/route?from=-1.5197,12.3714&to=${found.lon},${found.lat}`)).statusCode).toBe(200);
     const before = routing.asked.length;
     for (const bad of ["/route", "/route?from=1,2&to=3,4", `${url}&mode=plane`, `${url}&mode=toString`,
-      "/route?from=-1.5;12.3&to=-1.5,12.3"]) {
+      "/route?from=-1.5;12.3&to=-1.5,12.3", "/route?from=1e-7,12.3&to=-1.5,12.3"]) {
       expect((await app.inject(bad)).statusCode, bad).toBe(400);
     }
     expect(routing.asked.length).toBe(before);

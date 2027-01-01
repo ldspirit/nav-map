@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -98,4 +99,5 @@ def export_page(pack: Path, out: Path) -> None:
         result = subprocess.run(["node", PAGE / "export.ts"], stdin=subprocess.DEVNULL,
                                 env={**settings, "NAVMAP_OUT": str(out.resolve())})
     if result.returncode != 0:
+        shutil.rmtree(out, ignore_errors=True)  # half a page must not be taken for a page
         raise MapDataError("the static page could not be written")

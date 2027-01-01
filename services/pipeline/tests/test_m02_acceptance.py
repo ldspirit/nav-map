@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from mapdata.area import MapDataError, load_area
-from mapdata.pack import FILES, MAP, ROUTING, verify_pack
+from mapdata.pack import FILES, MAP, ROUTING, SEARCH, verify_pack
 from mapdata.refresh import refresh
 from mapdata.routing import BIN, service_config
 from mapdata.serve import export_page, free_port
@@ -187,6 +187,28 @@ def test_T3_twenty_city_routes_and_one_to_bobo_dioulasso_are_connected(site, rou
     record("T3 route, km, minutes, ms", measured)
 
 
+def test_T3_the_page_gives_a_route_to_every_landmark_as_the_search_returns_it(built, site):
+    """What the page does: it asks for the route to the position that its search gave."""
+    for landmark in LANDMARKS:
+        first = find(site, landmark["query"])[0]
+        end = (first["lon"], first["lat"])
+        route = ask_route(site, {"at": AREA.center}, {"at": end})
+        check_connected(route["line"], route["distance_m"], AREA.center, end)
+        # T4 asks the routing service itself. This is what the page gives its reader.
+        assert route["language"] == "fr-FR", landmark["query"]
+        assert route["steps"], landmark["query"]
+        for step in route["steps"]:
+            assert FRENCH.match(step["text"]), step
+    # Every position is written as OpenStreetMap keeps its points, with seven decimals. The middle
+    # of a building once had fifteen, and the page's server refused it.
+    search = sqlite3.connect(f"file:{built.pack / SEARCH}?mode=ro", uri=True)
+    positions = search.execute("select lon, lat from item").fetchall()
+    search.close()
+    longest = max(len(repr(value).partition(".")[2]) for position in positions for value in position)
+    assert longest <= 7, longest
+    record("T3 positions in the search", {"positions": len(positions), "most_decimals": longest})
+
+
 def test_T4_every_instruction_is_in_french(routing):
     pairs = [("pack", a["at"], b["at"]) for a, b in ROUTES]
     pairs.append(("country", LANDMARKS[0]["at"], FIXTURE["bobo_dioulasso"]))
@@ -326,3 +348,14 @@ def test_static_page_is_complete_and_its_routes_are_samples(built, tmp_path):
     assert "calculated_at" in facts and facts["tiles"] == "tiles/{z}/{x}/{y}.pbf"
     files = [p for p in out.rglob("*") if p.is_file()]
     record("static page", {"files": len(files), "bytes": sum(p.stat().st_size for p in files)})
+    # A page that cannot be finished leaves nothing that could be taken for a page.
+    unfinished = tmp_path / "pack"
+    shutil.copytree(built.pack, unfinished)
+    manifest = json.loads((unfinished / "manifest.json").read_text(encoding="utf-8"))
+    manifest["samples"].append("zzz no such place")
+    (unfinished / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(MapDataError, match="could not be written"):
+        export_page(unfinished, tmp_path / "half")
+    assert not (tmp_path / "half").exists()
+    with pytest.raises(MapDataError, match="is not empty"):
+        export_page(built.pack, out)

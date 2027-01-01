@@ -90,10 +90,15 @@ def place_kind(tags) -> str | None:
 
 
 def middle(points: list[tuple[float, float]]) -> tuple[float, float]:
-    """Centre of a closed outline, or the middle point of a line."""
+    """Centre of a closed outline, or the middle point of a line.
+
+    With seven decimals, as OpenStreetMap keeps its own points. A plain average has fifteen,
+    which say nothing and which other programs may refuse.
+    """
     if len(points) > 3 and points[0] == points[-1]:
         points = points[:-1]
-        return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
+        return (round(sum(p[0] for p in points) / len(points), 7),
+                round(sum(p[1] for p in points) / len(points), 7))
     return points[len(points) // 2]
 
 

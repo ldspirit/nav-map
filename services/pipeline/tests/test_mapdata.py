@@ -8,7 +8,7 @@ import pytest
 
 from mapdata import refresh as refreshing
 from mapdata.area import MapDataError, load_area
-from mapdata.osmread import Counts, data_timestamp, read_extract, with_srid
+from mapdata.osmread import Counts, data_timestamp, middle, read_extract, with_srid
 from mapdata.pack import FILES, verify_pack, write_manifest
 from mapdata.refresh import check_against_current, download, md5, refresh
 from mapdata.routing import service_config
@@ -92,6 +92,14 @@ def test_a_file_that_is_not_an_extract_is_refused(tmp_path):
         data_timestamp(bad)
 
 
+def test_the_middle_of_an_outline_has_seven_decimals():
+    outline = [(-1.5268543, 12.3619654), (-1.5268544, 12.3619655), (-1.5268547, 12.3619659), (-1.5268543, 12.3619654)]
+    plain = sum(lon for lon, _ in outline[:-1]) / 3
+    assert len(repr(plain)) > 12  # an average has many more
+    assert middle(outline) == (-1.5268545, 12.3619656)
+    assert middle(outline[:3]) == outline[1]  # a line: its middle point, unchanged
+
+
 def test_geometries_carry_their_coordinate_system():
     assert with_srid("0101000000" + "00" * 16) == "0101000020E6100000" + "00" * 16
     with pytest.raises(ValueError):
@@ -135,8 +143,13 @@ def test_a_download_is_kept_only_if_it_matches_its_checksum(tmp_path):
     source.write_bytes(b"not the published file")
     assert download(url, local).read_bytes() == b"first"  # already here: not fetched again
     published.write_text("0" * 32 + "  area.osm.pbf\n")
-    with pytest.raises(MapDataError, match="checksum"):
+    with pytest.raises(MapDataError, match="does not match"):
         download(url, local)
+    # An empty answer, or the sign-in page of a network, is not a checksum.
+    for text in ("", "\n", "<html>Sign in to the network</html>", "0" * 31 + "  area.osm.pbf\n", "0" * 33):
+        published.write_text(text)
+        with pytest.raises(MapDataError, match="cannot be read"):
+            download(url, local)
     assert [p.name for p in local.iterdir()] == ["area.osm.pbf"]
     assert (local / "area.osm.pbf").read_bytes() == b"first"
 
@@ -224,6 +237,7 @@ def test_versions_switch_only_when_a_build_succeeds(tmp_path, monkeypatch):
         refresh(AREA, "testing", tmp_path / "map", None, good)
         assert names() == (kept, Clock.name)
     Clock.name = "v4"
+    (home / ".build-killed" / "work").mkdir(parents=True)  # left by a refresh that was killed
     with pytest.raises(MapDataError, match="last step"):
         refresh(AREA, "testing", tmp_path / "map", None, bad)
     assert names() == (["v2", "v3"], "v3")

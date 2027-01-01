@@ -65,6 +65,8 @@ describe("with live routing", () => {
     expect(results()[0]?.querySelector("small")?.textContent).toBe("Hôpital · Paspanga");
     results()[0]?.click();
     await until(() => expect(document.body.dataset["route"]).toBe("drawn"));
+    // The place has thirteen decimals and more. The page asks with six: about ten centimetres.
+    expect(paths.at(-1)).toBe("route?from=-1.519700,12.371400&to=-1.506123,12.383512&mode=car");
     expect(drawn().data["route"]?.geometry?.coordinates).toEqual([[-1.52, 12.37], [-1.51, 12.38]]);
     expect(text("summary")).toMatch(/^4,2 km · 9 min/);
     expect([...$("steps").children].map((step) => step.textContent)).toEqual(
@@ -82,8 +84,9 @@ describe("with live routing", () => {
     $("change-start").click();
     drawn().fire("click", { lngLat: { lng: -3, lat: 12.3 } });
     expect(text("notice")).toContain("hors de la carte");
-    drawn().fire("click", { lngLat: { lng: -1.55, lat: 12.35 } });
-    await until(() => expect(paths.at(-1)).toContain("from=-1.55,12.35&"));
+    // A tap gives a position with all the decimals a number can hold. The page keeps six.
+    drawn().fire("click", { lngLat: { lng: -1.5512345678912345, lat: 12.351234567891234 } });
+    await until(() => expect(paths.at(-1)).toContain("from=-1.551235,12.351235&"));
     document.querySelector<HTMLButtonElement>('[data-mode="foot"]')?.click();
     await until(() => expect(paths.at(-1)).toContain("mode=foot"));
     await until(() => expect(document.body.dataset["route"]).toBe("drawn"));

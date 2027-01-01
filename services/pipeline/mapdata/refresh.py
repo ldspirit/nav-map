@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -40,8 +41,16 @@ def md5(path: Path) -> str:
         return hashlib.file_digest(file, "md5").hexdigest()
 
 
+def published_md5(text: str) -> str:
+    """The checksum in a published .md5 file: 32 hexadecimal digits, then the file's name."""
+    found = re.match(r"\s*([0-9a-fA-F]{32})(\s|$)", text)
+    if not found:
+        raise MapDataError("the published checksum cannot be read")
+    return found[1].lower()
+
+
 def check_md5(path: Path, published: str) -> None:
-    if md5(path) != published.split()[0].lower():
+    if md5(path) != published_md5(published):
         raise MapDataError(f"{path.name} does not match its published checksum")
 
 
@@ -51,7 +60,7 @@ def download(url: str, folder: Path) -> Path:
     target = folder / url.rsplit("/", 1)[1]
     with urllib.request.urlopen(f"{url}.md5", timeout=TIMEOUT_S) as response:
         published = response.read(200).decode("ascii", "replace")
-    if target.is_file() and md5(target) == published.split()[0].lower():
+    if target.is_file() and md5(target) == published_md5(published):
         return target
     part = target.with_suffix(".part")
     with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response, part.open("wb") as file:
@@ -141,6 +150,9 @@ def refresh(area: Area, environment: str, data: Path, database_url: str | None,
     home = (data / area.name).resolve()
     with only_one(home):
         current = current_release(home)
+        # Only one refresh runs at a time, so a build folder found here was left by one that was killed.
+        for left in home.glob(".build-*"):
+            shutil.rmtree(left, ignore_errors=True)
         pbf = (file or download(area.source_url, home / "source")).resolve()
         published = pbf.with_name(pbf.name + ".md5")
         if file and published.is_file():
@@ -151,7 +163,6 @@ def refresh(area: Area, environment: str, data: Path, database_url: str | None,
                 assert_osm_database(db, environment)
         version = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
         build = home / f".build-{version}"
-        shutil.rmtree(build, ignore_errors=True)
         try:
             release = build_release(build, area, environment, pbf, version, current, database_url)
             final = home / "releases" / version

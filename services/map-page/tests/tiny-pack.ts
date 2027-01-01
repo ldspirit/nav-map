@@ -13,7 +13,8 @@ const PLACES: [kind: string, category: string, name: string, other: string, lon:
   ["place", "tourism=museum", "Musée National", "", -1.4732, 12.3757, 8],
   ["place", "tourism=museum", "Musée National", "", -1.4724, 12.3776, 8],
   ["street", "highway=primary", "Avenue Kwamé N'Krumah", "N 4; Avenue Kwamé NKrumah", -1.5183, 12.3644, 4],
-  ["place", "amenity=hospital", "CHU <b>Yalgado</b>", "", -1.5061, 12.3835, 9],
+  // Many decimals, as in a pack that was built before positions were rounded.
+  ["place", "amenity=hospital", "CHU <b>Yalgado</b>", "", -1.5061234567891, 12.383512345678901, 9],
   ["address", "address", "516 Avenue Kennedy", "", -1.5103, 12.3679, 3],
 ];
 

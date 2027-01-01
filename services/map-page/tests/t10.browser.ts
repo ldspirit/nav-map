@@ -5,8 +5,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Browser, Page } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFailed, test } from "vitest";
 import { Pack } from "../src/pack.ts";
 import { launchBrowser } from "./browser.ts";
 
@@ -39,6 +40,16 @@ beforeAll(async () => {
   });
   const [first] = (await once(live.stdout!, "data")) as [Buffer];
   sites["live"] = first.toString().trim().split(" ").at(-1)!;
+  // The routing service starts next to the page and needs a moment before it answers.
+  const [lon, lat] = pack.manifest.center;
+  const end = pack.search("cathedrale")[0]!;
+  const ask = `${sites["live"]}/route?from=${lon},${lat}&to=${end.lon},${end.lat}`;
+  let status = 0;
+  for (let attempt = 0; attempt < 100 && status !== 200; attempt++) {
+    if (attempt > 0) await sleep(200);
+    status = await fetch(ask).then((answer) => answer.status, () => 0);
+  }
+  if (status !== 200) throw new Error(`the live page gives no route: ${ask} answered ${status}`);
   plain = serveFiles(join(OUT, "static-page"));
   await once(plain.listen(0, "127.0.0.1"), "listening");
   sites["static"] = `http://127.0.0.1:${(plain.address() as AddressInfo).port}`;
@@ -83,14 +94,20 @@ const settled = (page: Page) =>
     map.once("idle", () => done());
     map.triggerRepaint();
   }));
-/** What is really on the screen in the given layers of the map. */
+/** What is really on the screen in the given layers of the map, with the text that each label shows (style.js). */
 const drawn = (page: Page, layers: string[]): Promise<(string | null)[]> =>
   page.evaluate((ids) => (globalThis as any).navmap.queryRenderedFeatures({ layers: ids })
-    .map((feature: any) => feature.properties.name ?? null), layers);
+    .map((feature: any) => feature.properties["name:fr"] ?? feature.properties.name ?? null), layers);
+/** A P-number as the proprietary database defines it. */
+const P_NUMBER = /\bP\d{4,12}\b/;
 
 describe.each(["live", "static"])("T10 the %s page", (site) => {
   test("shows Ouagadougou, finds a landmark and draws the route, from this machine only", async () => {
     const { page, requests, problems, warnings, answers } = await open(site);
+    // If a step below fails, this says what the browser complained about and what the page asked for.
+    onTestFailed(() => console.log(`RECORD T10 ${site} failed: ${JSON.stringify({
+      problems, warnings, asked: requests.filter((url) => /search|route/.test(url)),
+    })}`));
     const shot = (name: string) => page.screenshot({ path: join(OUT, `${site}-${name}.png`) });
     await shot("1-start");
 
@@ -152,7 +169,9 @@ describe.each(["live", "static"])("T10 the %s page", (site) => {
     await settled(page);
     await shot("4-streets");
     const items = pack.items();
-    const streets = new Set(items.filter((item) => item.kind === "street").map((item) => item.name));
+    // The pack's street names, in every spelling that OpenStreetMap has for them.
+    const streets = new Set(items.filter((item) => item.kind === "street")
+      .flatMap((item) => [item.name, ...item.other_names.split("; ")]));
     const labels = (await drawn(page, ["street-name"])).filter((name) => name !== null);
     // How many names fit depends on how wide this machine's letters are. Arial gives 108 px here.
     const measured = await page.evaluate(() => {
@@ -168,10 +187,10 @@ describe.each(["live", "static"])("T10 the %s page", (site) => {
     for (const name of labels) expect(streets, name).toContain(name);
     for (const answer of answers) {
       for (const [, osm] of answer.matchAll(/"osm":"([^"]*)"/g)) expect(osm).toMatch(/^(node|way|relation)\/\d+$/);
-      expect(answer).not.toMatch(/\bP\d{7}\b/);
+      expect(answer).not.toMatch(P_NUMBER);
     }
     const words = await page.evaluate(() => document.body.innerText);
-    expect(words).not.toMatch(/\bP\d{7}\b/);
+    expect(words).not.toMatch(P_NUMBER);
 
     // No sign-in, and no other machine.
     expect(words).not.toMatch(/connexion|se connecter|s.inscrire|mot de passe|compte|sign.?in|log.?in|password/i);
