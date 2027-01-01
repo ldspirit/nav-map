@@ -1,7 +1,8 @@
 -- migrate:up
 
--- Billing. The payer, the member and the unit are three separate records. A payer row has
--- no path to a member's documents, messages or location.
+-- Billing. The payer, the member and the unit are three separate records. The keys still
+-- connect a payer to a member's unit, so the API must refuse a payer who asks for a
+-- member's documents, messages or location.
 create schema billing;
 
 create table billing.payer (
@@ -93,7 +94,11 @@ create table billing.payment (
 );
 
 grant usage on schema billing to navmap_platform_app;
-grant select, insert, update on all tables in schema billing to navmap_platform_app;
+grant select on all tables in schema billing to navmap_platform_app;
+grant insert, update on billing.payer, billing.family_plan, billing.family_member,
+  billing.subscription, billing.payment to navmap_platform_app;
+-- Plans, prices, multipliers and rates are read-only for services. The functions that change
+-- them, each with its audit event, come with pricing (M7).
 grant delete on billing.family_member to navmap_platform_app;
 
 -- migrate:down

@@ -105,6 +105,10 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
       const stored = await number(streetId, first, 5);
       await expect(number(streetId, second, 5)).rejects.toEqual(violates("address_number_never_shared"));
       await number(streetId, second, 5, "A");
+      for (const change of ["name = 'Other'", "street_type = 'lane'", "direction = 'east_to_west'"]) {
+        await expect(admin.query(`update place.street set ${change} where id = $1`, [streetId]), change)
+          .rejects.toThrow("permanent");
+      }
 
       // Still refused after the first holder's number is superseded, moved or deleted.
       await admin.query("update place.address_number set superseded_at = now() where id = $1", [stored]);
@@ -187,6 +191,26 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
         if (name !== "ops.audit_event") expect(text, name).not.toContain(account);
       }
 
+      // The freed P-number cannot go to somebody else, nor can a living neighbour's.
+      for (const sql of [
+        `insert into person.occupancy (account_id, property_id, p_number) values ('${neighbour}', '${propertyId}', 'P1000001')`,
+        `update person.occupancy set p_number = 'P1000001' where account_id = '${neighbour}'`,
+      ]) {
+        await expect(app.query(sql), sql).rejects.toThrow("never given to another person");
+      }
+      // Each state change has its own event, which names the row and not the P-number.
+      const events = await admin.query(
+        `select e.action, e.before_value ->> 'state' as before, e.after_value ->> 'state' as after
+           from ops.audit_event e
+          where e.entity_ref in (select id from place.p_number where property_id = $1
+            union select id from place.unit where property_id = $1)
+          order by e.action, e.id`, [propertyId]);
+      expect(events.rows).toEqual([
+        { action: "p_number.state", before: "active", after: "retired" },
+        { action: "p_number.state", before: "active", after: "retired" },
+        { action: "unit.state", before: "active", after: "inactive" },
+      ]);
+
       expect(await one("select count(*) from place.property where id = $1", [propertyId])).toBe("1");
       expect(await one("select number from place.address_number where id = $1", [numberId])).toBe(7);
       expect(await one("select state from place.unit where id = $1", [unitId])).toBe("inactive");
@@ -199,17 +223,25 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
     test("T5 an audit event cannot be changed or removed and never holds a sensitive value", async () => {
       const secrets = ["awa.secret@example.test", "P4821375", "99 99 99 99 99", "Awa Secret"];
       const id = (await app.query(
-        `select ops.write_audit('system', null, 'unit.state', 'unit', 'u1', $1, $2, $3, '203.0.113.77') as id`,
+        `select ops.write_audit('system', null, 'unit.state', 'unit', gen_random_uuid(), $1, $2, $3,
+          '203.0.113.77') as id`,
         ["asked by awa.secret@example.test for p4821375, document 99 99 99 99 99",
           { state: "active", occupant: "Awa Secret", contact: { email: "awa.secret@example.test" } },
-          { state: "inactive", p_number: "P4821375" }])).rows[0].id;
+          { state: "inactive", p_number: "P4821375", "awa.secret@example.test": true }])).rows[0].id;
       const event = (await admin.query("select * from ops.audit_event where id = $1", [id])).rows[0];
       expect(event.before_value).toEqual({ state: "active", occupant: "[redacted]", contact: "[redacted]" });
-      expect(event.after_value).toEqual({ state: "inactive", p_number: "[redacted]" });
+      expect(event.after_value).toEqual({ state: "inactive", p_number: "[redacted]", "[redacted]": "[redacted]" });
       expect(event.network).toBe("203.0.113.0/24");
       for (const secret of secrets) {
         expect(JSON.stringify(event).toLowerCase()).not.toContain(secret.toLowerCase());
       }
+
+      // The remaining fields refuse anything that is not a row id or a plain name.
+      const write = (action: string, entity: string, ref: string | null) =>
+        app.query("select ops.write_audit('system', null, $1, $2, $3, null, null, null)", [action, entity, ref]);
+      await expect(write("p_number.state", "p_number", "P4821375")).rejects.toMatchObject({ code: "22P02" });
+      await expect(write("p_number.P4821375", "p_number", null)).rejects.toMatchObject({ code: "23514" });
+      await expect(write("p_number.state", "P4821375", null)).rejects.toMatchObject({ code: "23514" });
 
       for (const sql of ["update ops.audit_event set reason = 'x'", "delete from ops.audit_event",
         "truncate ops.audit_event", "select * from ops.audit_event",
@@ -243,7 +275,10 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
       expect((await admin.query(
         `select before_value, after_value from ops.audit_event
           where action = 'setting.change' order by id desc limit 1`)).rows[0],
-      ).toEqual({ before_value: { value: 9 }, after_value: { value: 11 } });
+      ).toEqual({
+        before_value: { key: "grace_period", country: "BF", value: 9 },
+        after_value: { key: "grace_period", country: "BF", value: 11 },
+      });
 
       await expect(changeSetting(app, "grace_period", "BF", "soon", system, "x")).rejects.toThrow("integer");
       await expect(changeSetting(app, "unknown_key", null, 1, system, "x")).rejects.toThrow();
@@ -257,6 +292,7 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
          values ($1, 'BF', 'base', 'year', 'XOF', $2, $3)`, [plan, amount, from]);
       await price(111, "2020-01-01");
       expect(await readPrice(app, "t6", "BF", "base", "year", at)).toEqual({ currency: "XOF", amountMinor: "111" });
+      await expect(app.query("update billing.price set amount_minor = 0")).rejects.toMatchObject({ code: "42501" });
       await price(222, "2021-01-01");
       expect((await readPrice(app, "t6", "BF", "base", "year", at)).amountMinor).toBe("222");
     });
@@ -281,6 +317,10 @@ describe.skipIf(!ADMIN_URL)("M1", () => {
 
       await admin.query("update ops.environment set name = 'production'");
       await expect(buildServer(config)).rejects.toThrow(WrongDatabaseError);
+      // Calling it "testing" does not help to roll back or migrate a database marked otherwise.
+      for (const migrate of [migrateDown, migrateUp]) {
+        await expect(migrate("platform", urlFor("platform", "owner"), "testing")).rejects.toThrow(WrongDatabaseError);
+      }
       await admin.query("update ops.environment set name = 'testing'");
     });
   });

@@ -39,6 +39,26 @@ create table person.occupancy (
 );
 create index occupancy_account on person.occupancy (account_id);
 
+create function person.keep_occupancy_holder() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' then
+    if (new.id, new.account_id, new.property_id, new.p_number) is distinct from
+       (old.id, old.account_id, old.property_id, old.p_number) then
+      raise exception 'a P-number is never given to another person' using errcode = 'check_violation';
+    end if;
+  elsif exists (select 1 from place.p_number as n
+      where n.property_id = new.property_id and n.value = new.p_number
+        and n.holder_deleted_at is not null) then
+    raise exception 'a P-number is never given to another person' using errcode = 'check_violation';
+  end if;
+  return null;
+end
+$$;
+-- After the change, not before: an insert that waited for a deletion then sees its result.
+create trigger occupancy_holder_permanent after insert or update on person.occupancy
+  for each row execute function person.keep_occupancy_holder();
+
 create table person.contribution_author (
   contribution_id uuid primary key references place.contribution,
   account_id uuid not null references person.account on delete cascade
@@ -81,6 +101,7 @@ create table person.temporary_share (
 );
 create index temporary_share_account on person.temporary_share (account_id);
 
+revoke execute on all functions in schema person from public;
 grant usage on schema person to navmap_platform_app, navmap_platform_state;
 grant select, insert, update on all tables in schema person to navmap_platform_app;
 grant delete on person.device, person.temporary_share to navmap_platform_app;

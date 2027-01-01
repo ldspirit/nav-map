@@ -91,6 +91,8 @@ create table place.unit (
 -- Every P-number ever issued at a property. Rows stay after the occupant is gone, without
 -- any link to that person, because a P-number is never issued twice at one property.
 create table place.p_number (
+  -- Used to refer to a P-number without writing it down, for example in the audit log.
+  id uuid not null unique default gen_random_uuid(),
   property_id uuid not null,
   value text not null check (value ~ '^P[0-9]{4,12}$'),
   unit_id uuid not null,
@@ -98,6 +100,9 @@ create table place.p_number (
   state text not null check (state in ('active', 'grace', 'inactive', 'suspended', 'retired')),
   state_changed_at timestamptz not null default now(),
   issued_at timestamptz not null default now(),
+  -- Set when the holder's account is deleted. Nobody else can receive this P-number.
+  holder_deleted_at timestamptz,
+  check (holder_deleted_at is null or state = 'retired'),
   constraint p_number_never_reused primary key (property_id, value),
   constraint p_number_unit foreign key (unit_id, property_id, unit_kind)
     references place.unit (id, property_id, kind)
@@ -123,10 +128,10 @@ create table place.contribution (
 create function place.keep_street_identity() returns trigger
 language plpgsql as $$
 begin
-  if (new.id, new.name_source, new.name, new.direction) is distinct from
-     (old.id, old.name_source, old.name, old.direction)
+  if (new.id, new.name_source, new.name, new.street_type, new.direction) is distinct from
+     (old.id, old.name_source, old.name, old.street_type, old.direction)
      or not st_equals(new.numbering_start, old.numbering_start) then
-    raise exception 'the name and numbering direction of a street are permanent'
+    raise exception 'the name, type and numbering direction of a street are permanent'
       using errcode = 'check_violation';
   end if;
   return new;

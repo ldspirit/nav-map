@@ -1,8 +1,9 @@
 /** The parts of milestone 1 that need no database. */
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { ConfigError, loadConfig } from "../src/config.ts";
 import { assertDatabase, WrongDatabaseError, type Queryable } from "../src/db/guard.ts";
 import { databaseUrl, migrateDown } from "../src/db/bootstrap.ts";
+import { createPool } from "../src/server.ts";
 import { MissingSettingError, readPrice, readSetting } from "../src/settings.ts";
 
 const answering = (rows: unknown[]): Queryable => ({ query: async () => ({ rows }) });
@@ -39,6 +40,15 @@ test("M1 local: a setting or price without a value is an error", async () => {
 
 test("M1 local: a full rollback is refused outside testing", async () => {
   await expect(migrateDown("platform", "postgres://unused/x", "production")).rejects.toThrow("testing only");
+});
+
+test("M1 local: losing an idle connection does not stop the process", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const pool = createPool("postgres://unused/x");
+  expect(() => pool.emit("error", new Error("gone"), undefined as never)).not.toThrow();
+  expect(log).toHaveBeenCalledOnce();
+  log.mockRestore();
+  await pool.end();
 });
 
 test("M1 local: an address keeps awkward password characters intact", () => {

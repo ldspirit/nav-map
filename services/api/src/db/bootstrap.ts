@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import type { Environment } from "../config.ts";
-import type { DatabaseKind } from "./guard.ts";
+import { assertDatabase, type DatabaseKind, type Queryable } from "./guard.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const KINDS: readonly DatabaseKind[] = ["platform", "osm"];
@@ -119,27 +119,39 @@ function dbmate(kind: DatabaseKind, ownerUrl: string, command: "up" | "down"): s
   return result.stdout + result.stderr;
 }
 
+const isMarked = async (db: Queryable): Promise<boolean> =>
+  (await db.query("select to_regclass('ops.environment') is not null as found")).rows[0].found;
+
+/** Applies new migrations. A database already marked for another environment is refused. */
 export async function migrateUp(
   kind: DatabaseKind,
   ownerUrl: string,
   environment: Environment,
 ): Promise<void> {
+  await withClient(ownerUrl, async (owner) => {
+    if (await isMarked(owner)) await assertDatabase(owner, environment, kind);
+  });
   dbmate(kind, ownerUrl, "up");
-  await withClient(ownerUrl, (owner) =>
-    owner.query(
+  await withClient(ownerUrl, async (owner) => {
+    await owner.query(
       "insert into ops.environment (name, kind) values ($1, $2) on conflict (only_row) do nothing",
       [environment, kind],
-    ),
-  );
+    );
+    await assertDatabase(owner, environment, kind);
+  });
 }
 
-/** Rolls back every migration. Refused outside testing: it deletes all data. */
+/**
+ * Rolls back every migration, which deletes all data. Both the caller and the database's own
+ * marker must say "testing".
+ */
 export async function migrateDown(
   kind: DatabaseKind,
   ownerUrl: string,
   environment: Environment,
 ): Promise<void> {
   if (environment !== "testing") throw new Error("rolling back everything is for testing only");
+  await withClient(ownerUrl, (owner) => assertDatabase(owner, environment, kind));
   const applied = () =>
     withClient(ownerUrl, async (owner) =>
       Number((await owner.query("select count(*) as n from schema_migrations")).rows[0].n),

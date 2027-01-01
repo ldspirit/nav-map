@@ -20,10 +20,11 @@
 | Role | Can do |
 | --- | --- |
 | Owner, one per database | Owns the tables and runs migrations. Services never use it |
-| `app` | Everyday reads and writes. Cannot read the audit log, change a state, or write a setting directly |
-| `state` (platform only) | The only role that changes the state of a unit or P-number. Used by the state service in M5 |
+| `app` | Everyday reads and writes. Cannot read the audit log, write a state, or change a setting, plan or price directly |
+| `state` (platform only) | The only service role that can write the state of a unit or P-number. Used by the state service in M5 |
 
-Each environment has its own login roles and passwords. A role can connect only to its own database.
+- Each environment has its own login roles and passwords. Of the project's databases, a role can connect only to its own.
+- `app` may call one function that changes states: account deletion. It retires the person's P-numbers, deactivates a unit left without a resolvable one, and records each change in the audit log.
 
 ## Platform database
 
@@ -34,12 +35,12 @@ The schemas separate places from people. No table in `place` refers to a person,
 | Table | Holds | Main rules |
 | --- | --- | --- |
 | `provenance` | Source, licence and date | Required by every street, property, footprint and contribution |
-| `street` | Name or OpenStreetMap reference, type, start and direction | Name and direction never change. Generated names have at most 50 characters |
+| `street` | Name or OpenStreetMap reference, type, start and direction | Name, type and direction never change. Generated names have at most 50 characters |
 | `property` | Location, entrance, confidence | Permanent. `merged_into` records a merge |
 | `footprint` | Building outline | Several per property, or none yet (ADR 0010) |
 | `address_number` | Number, suffix, side, distance along the street | One property per street, number and suffix, for ever. Odd on the left and even on the right, except for government numbers |
 | `unit` | Designator, residential or commercial, state | Both kinds can exist in one property |
-| `p_number` | Every P-number issued at a property, and its state | Never issued twice at a property. Residential units only |
+| `p_number` | Every P-number issued at a property, and its state | Never issued twice at a property, and never given to a second person. Residential units only |
 | `contribution` | A proposed object and the decision | A rejection needs a reason |
 
 ### `person`
@@ -60,9 +61,9 @@ Every row disappears with the account.
 | Table | Holds | Main rules |
 | --- | --- | --- |
 | `payer` | Who pays | Separate from the member. Loses its account link when the person is deleted |
-| `plan`, `price` | Plans, and dated prices per country | No price is supplied by a migration |
+| `plan`, `price` | Plans, and dated prices per country | No price is supplied by a migration. Services can only read them |
 | `country_multiplier`, `exchange_rate` | Dated values for the price calculation (M7) | |
-| `family_plan`, `family_member` | One payer, many members | Gives no path to a member's documents or location |
+| `family_plan`, `family_member` | One payer, many members | The keys connect a payer to a member, so the API must keep the member's documents and location private |
 | `subscription` | Period, and whether it came from a payment, trial or promotion | Points to the unit, which sets the price country |
 | `payment` | Provider reference, status, amount | A provider reference is stored once. Wallet numbers are never stored |
 
@@ -72,8 +73,8 @@ Every row disappears with the account.
 | --- | --- | --- |
 | `environment` | One marker row | A service refuses a database marked as another environment or kind |
 | `setting_definition`, `setting` | Known settings, and their values per country | There are no default values. A missing one is an error |
-| `audit_event` | Actor, action, reason, values before and after | Nobody can change or delete an event |
-| `audit_visible_field` | Fields that the audit log shows in clear | Every other field is redacted |
+| `audit_event` | Actor, action, row id, reason, values before and after | No service role can change or delete an event, and a trigger also stops the owner. The thing acted on is given by its row id only |
+| `audit_visible_field` | Fields of the before and after values shown in clear | Every other field is redacted |
 
 ## OpenStreetMap database
 
@@ -85,6 +86,10 @@ Every row disappears with the account.
 - **The audit log keeps the account identifier** of a deleted person, which then points to nothing. It keeps only the network part of an internet address.
 - **Free text in an audit reason** is cleaned of email addresses, P-numbers and long digit runs. A person's name cannot be detected, so the admin screens must warn about it (M10).
 - **Payment records survive deletion** without a person. How long they are kept depends on the law of each country.
+- **Grace period per plan:** the requirements ask for it per country and per plan. Settings are per country only so far; M7 adds the plan.
+- **Changing plans and prices** needs functions that also write the audit event. They come with M7.
+- **Who decided a contribution** is not stored yet. It comes with administrator accounts (M10).
+- **Creating a development database** has no command yet; only the tests create databases.
 - **Audit retention** is not built yet. It comes with the admin dashboard (M10).
 - **Merging properties** that already have activated units needs rules for units and P-numbers. They are decided in M4.
 - **Administrator accounts** and **sessions** are added in M10 and M5.

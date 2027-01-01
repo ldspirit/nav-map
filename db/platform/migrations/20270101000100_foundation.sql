@@ -26,9 +26,11 @@ create table ops.audit_event (
   occurred_at timestamptz not null default clock_timestamp(),
   actor_kind text not null check (actor_kind in ('account', 'administrator', 'system')),
   actor_ref uuid,
-  action text not null,
-  entity text not null,
-  entity_ref text,
+  -- Plain names without digits, so no identifier fits in them.
+  action text not null check (action ~ '^[a-z_]+([.][a-z_]+)*$'),
+  entity text not null check (entity ~ '^[a-z_]+$'),
+  -- A row id and nothing else. An address, P-number or contact detail is not a UUID.
+  entity_ref uuid,
   reason text,
   before_value jsonb,
   after_value jsonb,
@@ -57,7 +59,7 @@ language sql stable as $$
     when p_value is null then null
     when jsonb_typeof(p_value) <> 'object' then '"[redacted]"'::jsonb
     else coalesce((
-      select jsonb_object_agg(e.key, case
+      select jsonb_object_agg(case when e.key ~ '^[a-z_]+$' then e.key else '[redacted]' end, case
         when v.field is not null and jsonb_typeof(e.value) not in ('object', 'array') then e.value
         else '"[redacted]"'::jsonb
       end)
@@ -78,7 +80,7 @@ language sql immutable as $$
 $$;
 
 create function ops.write_audit(
-  p_actor_kind text, p_actor_ref uuid, p_action text, p_entity text, p_entity_ref text,
+  p_actor_kind text, p_actor_ref uuid, p_action text, p_entity text, p_entity_ref uuid,
   p_reason text, p_before jsonb, p_after jsonb, p_address inet default null
 ) returns bigint
 language sql security definer set search_path = pg_catalog, ops, pg_temp as $$
@@ -153,14 +155,14 @@ begin
   insert into ops.setting (key, country, value) values (p_key, p_country, p_value)
     on conflict on constraint setting_once_per_country
     do update set value = excluded.value, updated_at = now();
-  perform ops.write_audit(p_actor_kind, p_actor_ref, 'setting.change', 'setting',
-    p_key || coalesce(':' || p_country, ''), p_reason,
-    jsonb_build_object('value', v_old), jsonb_build_object('value', p_value));
+  perform ops.write_audit(p_actor_kind, p_actor_ref, 'setting.change', 'setting', null, p_reason,
+    jsonb_build_object('key', p_key, 'country', p_country, 'value', v_old),
+    jsonb_build_object('key', p_key, 'country', p_country, 'value', p_value));
 end
 $$;
 
 insert into ops.audit_visible_field (entity, field) values
-  ('setting', 'value'),
+  ('setting', 'key'), ('setting', 'country'), ('setting', 'value'),
   ('unit', 'state'), ('unit', 'kind'),
   ('p_number', 'state'),
   ('address_number', 'number'), ('address_number', 'suffix'), ('address_number', 'side'),
@@ -182,7 +184,7 @@ grant usage on schema ops to navmap_platform_app, navmap_platform_state;
 grant select on ops.environment, ops.setting, ops.setting_definition
   to navmap_platform_app, navmap_platform_state;
 grant execute on function
-  ops.write_audit(text, uuid, text, text, text, text, jsonb, jsonb, inet)
+  ops.write_audit(text, uuid, text, text, uuid, text, jsonb, jsonb, inet)
   to navmap_platform_app, navmap_platform_state;
 grant execute on function ops.change_setting(text, text, jsonb, text, uuid, text)
   to navmap_platform_app;

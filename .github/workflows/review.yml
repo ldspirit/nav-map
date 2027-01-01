@@ -2,6 +2,7 @@ name: review
 
 # Runs only when somebody puts the "ci-review" label on a pull request: once when the work
 # is ready, and once more if the final commit changed (rule A142). Never on a push.
+# The labelled commit must not contain the skip-ci marker, or GitHub starts nothing.
 
 on:
   pull_request:
