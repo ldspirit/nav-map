@@ -1,0 +1,60 @@
+{
+  "language": "fr",
+  "order": "type name",
+  "types": {
+    "street": "Rue",
+    "road": "Route",
+    "avenue": "Avenue",
+    "close": "Impasse",
+    "lane": "Ruelle",
+    "crescent": "Boucle"
+  },
+  "qualifiers": [
+    "Paisible", "Noble", "Superbe", "Tranquille", "Magnifique", "Splendide", "Robuste", "Sublime",
+    "Agréable", "Fidèle", "Sage", "Digne", "Calme", "Prospère", "Aimable", "Solide", "Vivace",
+    "Céleste", "Humble", "Libre"
+  ],
+  "themes": {
+    "arbres": [
+      "de l'Acacia", "de l'Anacardier", "de l'Arachide", "de l'Avocatier", "du Balanzan", "du Bambou",
+      "du Bananier", "du Baobab", "du Bougainvillier", "du Cacaoyer", "du Caféier", "du Caïlcédrat",
+      "du Citronnier", "de la Citronnelle", "du Cocotier", "du Cotonnier", "du Dattier", "de l'Ébénier",
+      "de l'Eucalyptus", "du Figuier", "du Filao", "du Flamboyant", "du Fonio", "du Frangipanier",
+      "du Fromager", "du Gingembre", "du Gombo", "du Gommier", "du Goyavier", "de l'Hibiscus",
+      "du Jasmin", "du Jujubier", "du Kapokier", "du Karité", "du Kolatier", "du Laurier", "du Lotus",
+      "du Maïs", "du Mandarinier", "du Manguier", "de la Menthe", "du Mil", "du Moringa", "du Neem",
+      "du Nénuphar", "du Néré", "du Niébé", "de l'Oranger", "du Palmier", "du Pamplemoussier",
+      "du Papayer", "du Prunier", "du Raisinier", "du Riz", "du Rônier", "de la Rose", "du Santal",
+      "du Sésame", "du Sorgho", "du Tamarinier", "du Teck", "du Tournesol", "du Tulipier",
+      "de la Vanille", "de la Violette"
+    ],
+    "faune": [
+      "de l'Abeille", "de l'Aigle", "de l'Aigrette", "de l'Alouette", "de l'Antilope", "de l'Autruche",
+      "du Bélier", "du Bengali", "du Bubale", "du Buffle", "du Bulbul", "du Calao", "du Canari",
+      "du Capitaine", "du Cheval", "de la Cigogne", "du Cob", "de la Coccinelle", "de la Colombe",
+      "du Coq", "du Dauphin", "du Dromadaire", "de l'Écureuil", "de l'Éléphant", "de l'Épervier",
+      "de l'Étalon", "du Faucon", "du Flamant", "du Francolin", "de la Gazelle", "de la Girafe",
+      "du Guépard", "du Guêpier", "du Hérisson", "du Héron", "de l'Hippopotame", "de l'Hirondelle",
+      "de la Huppe", "de l'Ibis", "du Jacana", "du Léopard", "de la Libellule", "du Lièvre", "du Lion",
+      "de la Luciole", "du Martin-Pêcheur", "du Moineau", "de l'Oryx", "de l'Outarde", "du Paon",
+      "du Papillon", "du Pélican", "de la Perdrix", "du Perroquet", "de la Pintade", "du Rollier",
+      "du Rossignol", "de la Sarcelle", "du Souimanga", "du Taureau", "du Tilapia", "du Tisserin",
+      "de la Tortue", "du Touraco", "de la Tourterelle", "du Zèbre", "du Zébu"
+    ],
+    "valeurs": [
+      "de l'Abondance", "de l'Accueil", "de l'Amitié", "de l'Aube", "de l'Aurore", "de l'Avenir",
+      "de la Bienveillance", "du Bonheur", "de la Bonté", "de la Bravoure", "de la Concorde",
+      "de la Confiance", "de la Connaissance", "du Courage", "de la Découverte", "du Dévouement",
+      "de la Dignité", "de l'Éducation", "de l'Effort", "de l'Égalité", "de l'Élan", "de l'Entraide",
+      "de l'Espérance", "de l'Espoir", "de l'Essor", "de l'Étoile", "de l'Excellence", "de la Famille",
+      "de la Fidélité", "de la Foi", "de la Fraternité", "de la Générosité", "de la Grâce",
+      "de la Gratitude", "de l'Harmonie", "de l'Honneur", "de l'Horizon", "de l'Hospitalité",
+      "de l'Intégrité", "de la Jeunesse", "de la Joie", "de la Justice", "de la Liberté",
+      "de la Loyauté", "de la Lumière", "du Mérite", "de l'Oasis", "de la Paix", "du Partage",
+      "de la Patience", "de la Persévérance", "du Progrès", "de la Prospérité", "du Renouveau",
+      "du Respect", "de la Réussite", "de la Sagesse", "de la Santé", "du Savoir", "de la Sérénité",
+      "de la Sincérité", "de la Solidarité", "de la Source", "du Sourire", "de la Tolérance",
+      "du Travail", "de l'Unité", "de la Vaillance", "de la Vérité", "de la Victoire"
+    ]
+  }
+}

@@ -7,6 +7,8 @@ console.log(JSON.stringify({
   app: urlFor("osm", "app"),
   importOnPlatform: urlFor("osm", "import", "platform"),
   platformOwner: urlFor("platform", "owner"),
+  platformApp: urlFor("platform", "app"),
+  platformState: urlFor("platform", "state"),
   osmAdmin: adminUrl("osm"),
   platformAdmin: adminUrl("platform"),
 }));

@@ -6,6 +6,7 @@ hold the same objects.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 from dataclasses import asdict, dataclass
@@ -22,6 +23,7 @@ PLACE_KEYS = ("amenity", "tourism", "leisure", "healthcare", "historic", "aerowa
 OTHER_NAMES = ("name:fr", "name:en", "official_name", "short_name", "alt_name", "old_name", "loc_name")
 ROAD_TAGS = ("ref", "oneway", "junction", "surface", "maxspeed", "lanes", "bridge", "tunnel",
              "access", "service")
+BARRIERS = {"wall", "fence", "hedge"}
 NOT_A_ROAD = {"bus_stop", "platform", "rest_area", "services", "street_lamp", "proposed",
               "construction", "razed", "abandoned"}
 SRID_4326 = "E6100000"
@@ -37,6 +39,9 @@ create table building (osm_type text, osm_id integer, kind text, outline text,
   primary key (osm_type, osm_id));
 create table address (osm_type text, osm_id integer, house_number text, street text,
   lon real, lat real, primary key (osm_type, osm_id));
+-- Walls, fences and hedges: where one goes round a compound, it shows which buildings
+-- belong together.
+create table barrier (way_id integer primary key, kind text, line text);
 """
 
 
@@ -109,7 +114,8 @@ def read_extract(pbf: Path, out: Path) -> Counts:
     db.executescript("pragma journal_mode = off; pragma synchronous = off;" + SCHEMA)
     wkb = osmium.geom.WKBFactory()
     seen = {"n": 0, "w": 0, "r": 0}
-    rows: dict[str, list[tuple]] = {"road": [], "place": [], "terminal": [], "building": [], "address": []}
+    rows: dict[str, list[tuple]] = {"road": [], "place": [], "terminal": [], "building": [], "address": [],
+                                    "barrier": []}
 
     def add(table: str, row: tuple) -> None:
         rows[table].append(row)
@@ -148,6 +154,9 @@ def read_extract(pbf: Path, out: Path) -> Counts:
                     add_point_data("way", obj.id, tags, *middle(points))
                     if tags.get("aeroway") == "terminal":
                         add("terminal", (obj.id, *middle(points)))
+                    if tags.get("barrier") in BARRIERS:
+                        with contextlib.suppress(RuntimeError, osmium.InvalidLocationError):
+                            add("barrier", (obj.id, tags["barrier"], with_srid(wkb.create_linestring(obj))))
                 elif road not in NOT_A_ROAD:
                     try:
                         line = with_srid(wkb.create_linestring(obj))
