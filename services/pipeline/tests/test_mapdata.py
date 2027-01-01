@@ -155,6 +155,21 @@ def test_an_older_or_much_smaller_extract_is_refused(tmp_path):
         check_against_current(tmp_path, Counts(899, 1000, 1000, 10), "2026-06-02T00:00:00Z")
 
 
+def test_most_routes_must_work_but_one_closed_road_does_not_stop_a_refresh(tmp_path, monkeypatch):
+    def fake_route(_archive, _work, points):
+        if points[1] in closed:
+            raise MapDataError("No path could be found")
+        return 1.0
+
+    monkeypatch.setattr(refreshing, "ask_route", fake_route)
+    ends = [(number, 12.3) for number in range(5)]
+    closed = ends[:2]
+    refreshing.check_routes(tmp_path / "routing.tar", tmp_path, (0, 0), ends)
+    closed = ends[:3]
+    with pytest.raises(MapDataError, match="3 of 5 routes failed in routing.tar: No path"):
+        refreshing.check_routes(tmp_path / "routing.tar", tmp_path, (0, 0), ends)
+
+
 def make_pack(folder):
     folder.mkdir(parents=True)
     for name in FILES:

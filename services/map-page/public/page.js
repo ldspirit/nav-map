@@ -53,7 +53,7 @@ map.on("load", () => {
   map.addSource("route", { type: "geojson", data: nothing });
   map.addSource("walk", { type: "geojson", data: nothing });
   const layout = { "line-cap": "round", "line-join": "round" };
-  const under = "street-name"; // labels stay readable on top of the route
+  const under = "poi-name"; // the first label: all labels stay readable on top of the route
   map.addLayer({ id: "route-edge", type: "line", source: "route", layout,
     paint: { "line-color": "#ffffff", "line-width": 9 } }, under);
   map.addLayer({ id: "route", type: "line", source: "route", layout,

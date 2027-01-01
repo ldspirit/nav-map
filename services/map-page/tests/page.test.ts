@@ -70,7 +70,8 @@ describe("with live routing", () => {
     expect([...$("steps").children].map((step) => step.textContent)).toEqual(
       ["Conduisez vers le nord. 4,2 km", "Vous êtes arrivé."]);
     expect(shown("sample") || shown("demo")).toBe(false);
-    expect(drawn().layers.indexOf("route")).toBeLessThan(drawn().layers.indexOf("street-name"));
+    const order = ["route", "poi-name", "street-name", "town-name"].map((id) => drawn().layers.indexOf(id));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   test("the start and the way of travelling can be changed, and the route closed", async () => {

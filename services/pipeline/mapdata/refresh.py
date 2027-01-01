@@ -26,6 +26,8 @@ from .tiles import build_tiles, cut_tiles
 COUNTRY_MAP, COUNTRY_ROUTING = "map.mbtiles", "routing.tar"
 # A new extract may not lose more than this share of any kind of object.
 LARGEST_LOSS = 0.10
+# Places that the new routing data is tried with. One may be on a closed road; most may not.
+ROUTES_TRIED, ROUTES_NEEDED = 5, 3
 TIMEOUT_S = 60
 
 
@@ -104,6 +106,17 @@ def ask_route(routing_tar: Path, work: Path, points: list[tuple[float, float]]) 
         raise MapDataError(f"the new routing data gives no route: {result.stdout[-300:]}") from error
 
 
+def check_routes(routing: Path, work: Path, start: tuple[float, float], ends: list[tuple[float, float]]) -> None:
+    problems = []
+    for end in ends:
+        try:
+            ask_route(routing, work, [start, end])
+        except MapDataError as error:
+            problems.append(error)
+    if len(ends) - len(problems) < ROUTES_NEEDED:
+        raise MapDataError(f"{len(problems)} of {len(ends)} routes failed in {routing.name}: {problems[0]}")
+
+
 def check_result(folder: Path, pack: Path, area: Area, work: Path) -> None:
     """Uses the new files the way a phone would, before anybody depends on them."""
     packs.verify_pack(pack)
@@ -115,11 +128,11 @@ def check_result(folder: Path, pack: Path, area: Area, work: Path) -> None:
         tiles.close()
     places = sqlite3.connect(f"file:{pack / packs.SEARCH}?mode=ro", uri=True).execute(
         "select lon, lat from item where kind = 'place' order by weight desc, id").fetchall()
-    far = next((at for at in places if 2000 < distance_m(at, area.center) < 10_000), None)
-    if far is None:
+    far = [at for at in places if 2000 < distance_m(at, area.center) < 10_000][:ROUTES_TRIED]
+    if len(far) < ROUTES_TRIED:
         raise MapDataError("the place search is almost empty")
     for routing in (folder / COUNTRY_ROUTING, pack / packs.ROUTING):
-        ask_route(routing, work, [area.center, far])
+        check_routes(routing, work, area.center, far)
 
 
 def refresh(area: Area, environment: str, data: Path, database_url: str | None,

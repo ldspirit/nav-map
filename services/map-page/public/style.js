@@ -93,10 +93,13 @@ export function mapStyle(pack) {
         filter: ["<=", ["get", "admin_level"], 4],
         paint: { "line-color": "#a890b0", "line-width": 1, "line-dasharray": [3, 2] },
       }),
-      label("street-name", "transportation_name", 13, ["has", "name"], wide(13, 11, 18, 15), "#4b4a45", {
-        "symbol-placement": "line",
-      }),
+      // Labels. The last layer gets its place first, so streets come after places: in the
+      // centre, place names would otherwise leave no room for a single street name.
       label("poi-name", "poi", 14, ["<=", ["get", "rank"], ["step", ["zoom"], 8, 15, 20, 16, 200]], 12, "#6a4a2c"),
+      label("street-name", "transportation_name", 13, ["has", "name"], 12, "#4b4a45", {
+        "symbol-placement": "line",
+        "symbol-spacing": 150,
+      }),
       label("airport-name", "aerodrome_label", 10, ["has", "name"], 13, "#5a4a78"),
       label("district-name", "place", 11, isClass("suburb", "quarter", "neighbourhood", "hamlet", "isolated_dwelling"),
         wide(11, 11, 15, 15), "#54616b"),

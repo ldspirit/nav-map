@@ -62,7 +62,10 @@ async function open(site: string): Promise<Seen> {
   context.on("request", (request) => seen.requests.push(request.url()));
   page.on("pageerror", (error) => seen.problems.push(error.message));
   page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type())) seen.problems.push(message.text());
+    // Drawing without a graphics card makes the driver comment on its speed. That is not the page.
+    if (["error", "warning"].includes(message.type()) && !message.text().includes("GL Driver Message")) {
+      seen.problems.push(message.text());
+    }
   });
   page.on("response", async (response) => {
     if (/search|route|json/.test(response.url())) seen.answers.push(await response.text().catch(() => ""));
@@ -72,11 +75,13 @@ async function open(site: string): Promise<Seen> {
   await settled(page);
   return seen;
 }
+/** "idle" comes when every tile is loaded and every label has its place. */
 const settled = (page: Page) =>
-  page.waitForFunction(() => {
+  page.evaluate(() => new Promise<void>((done) => {
     const map = (globalThis as any).navmap;
-    return map.loaded() && map.areTilesLoaded() && !map.isMoving();
-  });
+    map.once("idle", () => done());
+    map.triggerRepaint();
+  }));
 /** What is really on the screen in the given layers of the map. */
 const drawn = (page: Page, layers: string[]): Promise<(string | null)[]> =>
   page.evaluate((ids) => (globalThis as any).navmap.queryRenderedFeatures({ layers: ids })
