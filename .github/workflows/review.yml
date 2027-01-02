@@ -48,6 +48,12 @@ jobs:
           NAVMAP_TEST_ADMIN_URL: postgres://postgres:ci-only@localhost:5432/postgres
           # The run without a network needs a right that this machine may not give.
           NAVMAP_CHECKED_ELSEWHERE: T9
+      # After milestone 2, whose map and public page it uses. Its databases and its private
+      # preview disappear with this machine. Nothing of it is uploaded, and its log holds
+      # counts only, because everybody can read the log.
+      - run: scripts/accept.sh M4
+        env:
+          NAVMAP_TEST_ADMIN_URL: postgres://postgres:ci-only@localhost:5432/postgres
       # Pictures of the page, to be looked at by a person. OpenStreetMap data only.
       - uses: actions/upload-artifact@v4
         if: always()

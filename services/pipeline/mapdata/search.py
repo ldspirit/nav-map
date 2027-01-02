@@ -100,7 +100,8 @@ def build_search(staging: Path, area: Area, out: Path) -> int:
         near = min(((distance_m((lon, lat), at), n) for n, at in districts if n != name), default=None)
         return near[1] if near and near[0] <= DISTRICT_MAX_M else ""
 
-    terminals = source.execute("select lon, lat from terminal order by osm_id").fetchall()
+    # Inside the pack only: the page gives no route to a place outside it.
+    terminals = source.execute(f"select lon, lat from terminal where {inside} order by osm_id").fetchall()
     items: list[tuple] = []
     for osm_type, osm_id, kind, name, other, lon, lat in source.execute(
             f"select osm_type, osm_id, kind, name, other_names, lon, lat from place where {inside}"

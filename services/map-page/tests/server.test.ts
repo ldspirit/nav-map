@@ -59,6 +59,7 @@ describe("server", () => {
   });
   test("it answers under the names of this machine only", async () => {
     // Otherwise a page of another site could read the answers, by giving its own name this machine's address.
+    expect((await app.inject("/search?q=musee&q=yalgado")).json()).toEqual({ results: [] });
     const asked = (host: string) => app.inject({ url: "/search?q=musee", headers: { host } });
     for (const host of ["127.0.0.1:8123", "localhost:8123", "localhost", "[::1]:8123"]) {
       expect((await asked(host)).statusCode, host).toBe(200);
@@ -101,7 +102,9 @@ describe("server", () => {
     expect((await app.inject(`/route?from=-1.5197,12.3714&to=${found.lon},${found.lat}`)).statusCode).toBe(200);
     const before = routing.asked.length;
     for (const bad of ["/route", "/route?from=1,2&to=3,4", `${url}&mode=plane`, `${url}&mode=toString`,
-      "/route?from=-1.5;12.3&to=-1.5,12.3", "/route?from=1e-7,12.3&to=-1.5,12.3"]) {
+      "/route?from=-1.5;12.3&to=-1.5,12.3", "/route?from=1e-7,12.3&to=-1.5,12.3",
+      // A parameter given twice is not put together into one value.
+      "/route?from=-1.5197&from=12.3714&to=-1.5061,12.3835", `${url}&to=-1.51,12.38`, `${url}&mode=car&mode=foot`]) {
       expect((await app.inject(bad)).statusCode, bad).toBe(400);
     }
     expect(routing.asked.length).toBe(before);
@@ -118,6 +121,8 @@ describe("server", () => {
     expect(validateStyleMin(style as never)).toEqual([]);
     expect(style.sources.base.tiles).toEqual(["http://127.0.0.1/tiles/{z}/{x}/{y}"]);
     expect(style.sources.base.attribution).toContain("© OpenStreetMap contributors");
+    // No house number is drawn, whoever wrote it: the tiles have them from zoom 14.
+    expect(style.layers.filter((layer: { "source-layer"?: string }) => layer["source-layer"] === "housenumber")).toEqual([]);
     Reflect.deleteProperty(globalThis, "document");
   });
 });

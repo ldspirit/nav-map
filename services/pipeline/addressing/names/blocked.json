@@ -1,0 +1,44 @@
+{
+  "about": "Words that a generated or proposed street name must not contain. Compared without accents or capitals. 'words' must equal a whole word of the name, also in the plural; 'stems' are the beginning of a word. Local languages are not covered yet: that needs a native speaker (backlog).",
+  "fr": {
+    "words": [
+      "demon", "diable", "malin", "enfer", "mort", "morte", "mourir", "deces", "deuil", "cadavre", "cercueil",
+      "tombe", "tombeau", "cimetiere", "tuer", "tueur", "tueuse", "crime", "criminel", "sang", "sanglant",
+      "guerre", "bataille", "combat", "arme", "fusil", "bombe", "violence", "violent", "viol", "haine",
+      "peur", "terreur", "horreur", "malheur", "maudit", "mal", "mauvais", "mechant", "cruel", "triste",
+      "tristesse", "chagrin", "larme", "pleur", "desespoir", "misere", "douleur", "souffrance",
+      "maladie", "peste", "famine", "poison", "venin", "sorcier", "sorciere", "prison", "voleur",
+      "bandit", "drogue", "ivre", "ivrogne", "pute", "putain", "merde", "con", "conne", "connard",
+      "salope", "salaud", "batard", "negre", "vautour", "hyene", "serpent", "scorpion", "chacal",
+      "corbeau", "hibou", "chouette", "rat", "cochon", "porc", "chien", "chienne", "singe", "ane",
+      "crapaud", "ruine", "perte", "echec", "honte", "colere", "vengeance", "danger", "fou", "folle",
+      "idiot", "imbecile", "laid", "sale", "pauvre", "pauvrete", "faim", "soif", "noyade", "incendie"
+    ],
+    "stems": [
+      "satan", "lucifer", "diabol", "demonia", "funebr", "funerai", "meurtr", "assassin", "massacr",
+      "genocid", "tortur", "maledict", "sorcell", "esclav", "terroris", "suicid", "empoison", "depress",
+      "violen", "violeu", "cruel", "cruaut", "sanglant", "macabr", "mortel", "mortuair", "haineu", "peureu",
+      "horri", "terrifi", "terribl", "crimin", "guerr", "mechan", "mauvais", "maudi", "malheur", "malfais",
+      "malsain", "doulour", "souffr", "desesper", "effroi", "effroya", "epouvant", "affreu", "hideu", "pourri",
+      "putrid", "monstr", "venimeu", "honteu", "danger", "miserab", "sordid", "ensanglant"
+    ]
+  },
+  "en": {
+    "words": [
+      "demon", "devil", "hell", "death", "dead", "die", "died", "dying", "kill", "killer", "killing",
+      "murder", "blood", "bloody", "war", "weapon", "gun", "bomb", "violence", "violent", "rape",
+      "hate", "hatred", "fear", "terror", "horror", "evil", "curse", "cursed", "bad", "wicked",
+      "cruel", "sad", "sadness", "sorrow", "grief", "tear", "despair", "misery", "pain", "suffering",
+      "disease", "plague", "famine", "poison", "venom", "witch", "prison", "thief", "bandit", "drug",
+      "drunk", "shit", "fuck", "bitch", "bastard", "nigger", "grave", "tomb", "corpse", "coffin",
+      "doom", "ruin", "loss", "shame", "anger", "revenge", "danger", "ugly", "dirty", "poor",
+      "poverty", "hunger", "ghost", "vulture", "hyena", "snake", "scorpion", "rat", "pig", "dog"
+    ],
+    "stems": [
+      "satan", "lucifer", "diabol", "demoni", "funera", "murder", "assassin", "massacr", "genocid",
+      "tortur", "witchcraft", "slave", "terroris", "suicid", "depress", "cemeter", "violen", "cruel", "deadl",
+      "deathl", "bloodi", "bloodth", "bloodsh", "macabr", "hatef", "fearf", "fearso", "horri", "terrif", "terribl",
+      "painfu", "poison", "wicked", "gruesom", "ghastl", "monstr", "sorrowf", "miserab", "danger", "dreadf", "shamef"
+    ]
+  }
+}

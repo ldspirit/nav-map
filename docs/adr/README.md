@@ -18,6 +18,8 @@ One numbered Markdown file per decision. A record is never deleted; a later reco
 | [0010](0010-compound-consolidation.md) | Consolidate compounds before numbering | Accepted |
 | [0011](0011-local-build-environment.md) | Local build and test environment without containers | Accepted |
 | [0012](0012-map-pipeline-and-pack.md) | Map pipeline and offline pack | Accepted |
+| [0013](0013-street-and-numbering-rules.md) | Street, naming and numbering rules for the open cases | Accepted |
+| [0014](0014-distance-based-numbers.md) | Distance-based house numbers | Proposed, for the project owner to decide |
 
 ## Template
 

@@ -1,8 +1,7 @@
-"""Geographic house numbering: reference implementation of the proposed algorithm.
+"""Geographic house numbering.
 
-Status: spike prototype. Tested on synthetic streets only (see docs/spike/results.md).
-The exact algorithm, collision handling, street direction selection and exceptional
-scenarios remain subject to technical design (requirements Revision 3.2, decision 1).
+The rules for a street that has no numbers yet come from the architecture. The rules for a
+property that arrives later are decided in ADR 0013.
 
 Input is consolidated properties, never raw building footprints (ADR 0010).
 
@@ -14,8 +13,14 @@ Rules implemented:
   the last number on its own side and no lower than the last number on the opposite
   side minus one. Facing properties therefore carry neighbouring numbers, and skipped
   numbers are left unused.
-- Stored numbers are never recomputed. A property added later between two numbered
-  ones takes a letter suffix from its lower neighbour on the same side (5A, 5B).
+- Stored numbers are never recomputed. A property added later:
+  - between two numbered ones takes a letter from its lower neighbour on the same side
+    (5A, 5B). The letters follow the order of arrival, not the position;
+  - past the last number of its side, or on a side without numbers, takes the number that
+    the walk would have given it;
+  - before the first number of its side takes that number too when it is lower than the
+    first one, otherwise the next lower number of its side. When the side already starts
+    at 1 or 2, an administrator decides.
 """
 
 from __future__ import annotations
@@ -28,12 +33,20 @@ LEFT = "left"
 RIGHT = "right"
 _PARITY = {LEFT: 1, RIGHT: 0}
 _SUFFIXES = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+CENTRE_M = 0.5  # a place this near to the centre line is on neither side
 
 Point = tuple[float, float]
 
 
 class NumberingError(Exception):
-    """A case the automatic rules do not cover; an administrator decides."""
+    """A case the automatic rules do not cover; an administrator decides.
+
+    `task` names the administrator task that the case opens.
+    """
+
+    def __init__(self, message: str, task: str = "numbering_problem") -> None:
+        super().__init__(message)
+        self.task = task
 
 
 @dataclass(frozen=True)
@@ -67,26 +80,29 @@ def locate(property_id: str, point: Point, centre_line: Sequence[Point]) -> Loca
     """
     if len(centre_line) < 2:
         raise NumberingError("a centre line needs at least two vertices")
-    best: tuple[float, float, float] | None = None  # (offset, chainage, cross)
+    best: tuple[float, float, int, float] | None = None  # offset, chainage, segment, place on it from 0 to 1
     travelled = 0.0
     px, py = point
-    for (ax, ay), (bx, by) in zip(centre_line, centre_line[1:]):
+    segments = [(a, b, math.dist(a, b)) for a, b in zip(centre_line, centre_line[1:]) if math.dist(a, b) > 0]
+    for i, ((ax, ay), (bx, by), length) in enumerate(segments):
         dx, dy = bx - ax, by - ay
-        seg_len = math.hypot(dx, dy)
-        if seg_len == 0:
-            continue
-        t = ((px - ax) * dx + (py - ay) * dy) / (seg_len * seg_len)
-        t = min(1.0, max(0.0, t))
-        qx, qy = ax + t * dx, ay + t * dy
-        offset = math.hypot(px - qx, py - qy)
-        cross = dx * (py - ay) - dy * (px - ax)
+        t = min(1.0, max(0.0, ((px - ax) * dx + (py - ay) * dy) / (length * length)))
+        offset = math.hypot(px - ax - t * dx, py - ay - t * dy)
         if best is None or offset < best[0]:
-            best = (offset, travelled + t * seg_len, cross)
-        travelled += seg_len
+            best = (offset, travelled + t * length, i, t)
+        travelled += length
     if best is None:
         raise NumberingError("centre line has no length")
-    offset, chainage, cross = best
-    if cross == 0:
+    offset, chainage, i, t = best
+    # At the outside of a corner both stretches say which side it is. One alone would be wrong
+    # when the line turns back sharply.
+    first = i - 1 if t == 0.0 and i > 0 else i
+    last = i + 1 if t == 1.0 and i + 1 < len(segments) else i
+    dx, dy = (sum((segments[k][1][axis] - segments[k][0][axis]) / segments[k][2] for k in {first, last})
+              for axis in (0, 1))
+    corner = segments[i][1] if t == 1.0 else segments[i][0]
+    cross = dx * (py - corner[1]) - dy * (px - corner[0])
+    if cross == 0 or offset < CENTRE_M:
         raise NumberingError(f"{property_id}: point lies on the centre line; side undefined")
     return Located(property_id, chainage, LEFT if cross > 0 else RIGHT, offset)
 
@@ -112,24 +128,78 @@ def assign_numbers(properties: Iterable[Located]) -> list[Assignment]:
     return result
 
 
-def assign_infill(existing: Sequence[Assignment], new: Located) -> Assignment:
-    """Give a later property a suffix from its lower neighbour on the same side.
+def _walked_before(a: Assignment, new: Located) -> bool:
+    """Whether the first numbering of the street would have reached `a` before `new`."""
+    return (a.chainage_m, a.side) < (new.chainage_m, new.side)
 
-    Existing assignments are never changed. If the new property has no lower
-    neighbour on its side, the case is left to an administrator.
+
+def assign_infill(existing: Sequence[Assignment], new: Located) -> Assignment:
+    """Number a property that arrives after its street was numbered (ADR 0013).
+
+    Existing assignments are never changed.
     """
+    if new.side not in _PARITY:
+        raise NumberingError(f"{new.property_id}: unknown side {new.side!r}")
     if any(a.property_id == new.property_id for a in existing):
         raise NumberingError(f"{new.property_id}: already numbered")
+    # The government may have given a number of the other parity, so both sides are looked at.
+    taken = {(a.number, a.suffix) for a in existing}
     same_side = [a for a in existing if a.side == new.side]
     lower = [a for a in same_side if a.chainage_m <= new.chainage_m]
-    if not lower:
-        raise NumberingError(
-            f"{new.property_id}: no lower neighbour on the {new.side} side; "
-            "an administrator decides"
-        )
-    neighbour = max(lower, key=lambda a: (a.chainage_m, a.number, a.suffix))
-    used = {a.suffix for a in same_side if a.number == neighbour.number}
-    for letter in _SUFFIXES:
-        if letter not in used:
-            return Assignment(new.property_id, neighbour.number, letter, new.side, new.chainage_m)
-    raise NumberingError(f"{new.property_id}: no suffix left for number {neighbour.number}")
+    if lower and len(lower) < len(same_side):  # between two numbered properties
+        neighbour = max(lower, key=lambda a: (a.chainage_m, a.number, a.suffix))
+        if neighbour.number % 2 != _PARITY[new.side]:
+            raise NumberingError(f"{new.property_id}: its neighbour {neighbour.number} is on the wrong side")
+        for letter in _SUFFIXES:
+            if (neighbour.number, letter) not in taken:
+                return Assignment(new.property_id, neighbour.number, letter, new.side, new.chainage_m)
+        raise NumberingError(f"{new.property_id}: no letter left for number {neighbour.number}",
+                             "suffixes_used_up")
+
+    # What the first walk along the street would have given at this place.
+    facing = max((a.number for a in existing if a.side != new.side and _walked_before(a, new)),
+                 default=0 if new.side == LEFT else -1)
+    own = max((a.number for a in lower), default=-1 if new.side == LEFT else 0)
+    number = max(own + 1, facing - 1)
+    if number % 2 != _PARITY[new.side]:
+        number += 1
+    before_first = same_side and not lower
+    if before_first:
+        first = min(a.number for a in same_side)
+        if number >= first:
+            number = first - 1 if (first - 1) % 2 == _PARITY[new.side] else first - 2
+    while (number, "") in taken:
+        number += -2 if before_first else 2
+    if before_first:
+        if number < 1:
+            raise NumberingError(
+                f"{new.property_id}: before number {first}, the first one on the {new.side} side; "
+                "an administrator decides", "number_before_first")
+    return Assignment(new.property_id, number, "", new.side, new.chainage_m)
+
+
+def assign_later(existing: Sequence[Assignment], new: Iterable[Located]
+                 ) -> tuple[list[Assignment], list[tuple[Located, NumberingError]]]:
+    """Number several later properties of one street, in an order that keeps numbers free.
+
+    Properties before the first number of their side are taken from the far end towards the
+    start of the street. So a nearer one does not use up the numbers that are left for the
+    ones before it, as long as there are enough. Returns the new assignments, and the
+    properties that are left to an administrator with the reason.
+    """
+    first = {side: min((a.chainage_m for a in existing if a.side == side), default=None)
+             for side in _PARITY}
+    before, others = [], []
+    for prop in sorted(new, key=lambda p: (p.chainage_m, p.side, p.property_id)):
+        start = first.get(prop.side)
+        (before if start is not None and prop.chainage_m < start else others).append(prop)
+    known, added, left = list(existing), [], []
+    for prop in before[::-1] + others:
+        try:
+            assignment = assign_infill(known, prop)
+        except NumberingError as error:
+            left.append((prop, error))
+            continue
+        known.append(assignment)
+        added.append(assignment)
+    return added, left

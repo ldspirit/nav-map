@@ -1,0 +1,31 @@
+{
+  "country": "BF",
+  "language": "fr",
+  "osm_area": "burkina-faso",
+  "projection": "EPSG:32630",
+  "footprints": {
+    "dataset": "open-buildings-v3",
+    "licence": "CC-BY-4.0",
+    "url": "https://storage.googleapis.com/open-buildings-data/v3/polygons_s2_level_6_gzip_no_header/0e2f_buildings.csv.gz",
+    "sha256": "bd9fcc469780fa684e3dac4a215f7c6c320de5dd2059b349189420c6c60997b2",
+    "bytes": 444789059,
+    "least_confidence": 0.75,
+    "city_bounds": [-1.72, 12.22, -1.33, 12.52]
+  },
+  "districts": [
+    {
+      "key": "gounghin",
+      "name": "Gounghin",
+      "bounds": [-1.562, 12.349, -1.537, 12.367],
+      "theme": "arbres",
+      "position": "a box round the OpenStreetMap place names Gounghin Nord and Gounghin Sud"
+    },
+    {
+      "key": "nioko-2",
+      "name": "Nioko 2",
+      "bounds": [-1.468, 12.419, -1.443, 12.437],
+      "theme": "faune",
+      "position": "from OpenStreetMap, to be confirmed by Luc"
+    }
+  ]
+}

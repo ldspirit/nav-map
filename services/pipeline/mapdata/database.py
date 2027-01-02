@@ -20,6 +20,8 @@ TABLES = {
     "building": "osm_type, osm_id, kind, outline",
     "address": "osm_type, osm_id, house_number, street, location",
 }
+#: Loaded with the extract, but not part of the counts that say whether an extract is whole.
+UNCOUNTED = {"barrier": "way_id, kind, line"}
 POINT = "'SRID=4326;POINT(' || lon || ' ' || lat || ')'"
 
 
@@ -41,7 +43,7 @@ def import_extract(url: str, environment: str, area: str, source_url: str, sha25
         extract = db.execute(
             "insert into osm.extract (area, source_url, sha256, data_timestamp)"
             " values (%s, %s, %s, %s) returning id", (area, source_url, sha256, timestamp)).fetchone()[0]
-        for table, columns in TABLES.items():
+        for table, columns in (TABLES | UNCOUNTED).items():
             selected = columns.replace("location", POINT)
             with db.cursor().copy(f"copy osm.{table} (extract_id, {columns}) from stdin") as copy:
                 for row in source.execute(f"select {selected} from {table}"):

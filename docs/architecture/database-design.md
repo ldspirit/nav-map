@@ -1,6 +1,6 @@
 # Database design
 
-- Status: Milestone 1, for review
+- Status: Milestone 1, with the additions of milestone 4
 - Date: 2027-01-01
 - Source of truth: the migrations in `db/platform/migrations` and `db/osm/migrations`. This document explains them.
 
@@ -21,7 +21,7 @@
 | --- | --- |
 | Owner, one per database | Owns the tables and runs migrations. Services never use it |
 | `import` (OpenStreetMap only) | Loads extracts. The services cannot write this database |
-| `app` | Everyday reads and writes. Cannot read the audit log, write a state, or change a setting, plan or price directly |
+| `app` | Everyday reads and writes. Cannot read the audit log, write a state, or change a setting, plan or price directly. Since milestone 4 it cannot change a stored property or house number directly either, only add new ones, and of a stored street only the list of its OpenStreetMap ways |
 | `state` (platform only) | The only service role that can write the state of a unit or P-number. Used by the state service in M5 |
 
 - Each environment has its own login roles and passwords. Of the project's databases, a role can connect only to its own.
@@ -36,11 +36,13 @@ The schemas separate places from people. No table in `place` refers to a person,
 | Table | Holds | Main rules |
 | --- | --- | --- |
 | `provenance` | Source, licence and date | Required by every street, property, footprint and contribution |
-| `street` | Name or OpenStreetMap reference, type, start and direction | Name, type and direction never change. Generated names have at most 50 characters |
-| `property` | Location, entrance, confidence | Permanent. `merged_into` records a merge |
-| `footprint` | Building outline | Several per property, or none yet (ADR 0010) |
-| `address_number` | Number, suffix, side, distance along the street | One property per street, number and suffix, for ever. Odd on the left and even on the right, except for government numbers |
-| `unit` | Designator, residential or commercial, state | Both kinds can exist in one property |
+| `street` | Name or OpenStreetMap reference, type, start and direction | Name, type, start and direction never change. Generated names have at most 50 characters |
+| `property` | Location, entrance, confidence | Permanent. `merged_into` records a merge. Merge, split and correction are functions that write the audit event |
+| `footprint` | Building outline | Several per property, or none yet (ADR 0010). Moves to another property only through a merge or split |
+| `address_number` | Number, suffix, side, distance along the street, and the point that was measured | One property per street, number and suffix, for ever. Odd on the left and even on the right, except for government numbers. The distance is below zero where a road has grown before its start (ADR 0013) |
+| `review_task` | A case that the addressing rules leave to an administrator | One per kind and subject. Closing it needs a decision. `current` says whether the last run still found the situation |
+| `public_house_number` (view) | Numbers of properties with an active address or one in its grace period | The only source for anything public. A reserved number is not in it |
+| `unit` | Designator, residential or commercial, state | Both kinds can exist in one property. No new one at a merged property |
 | `p_number` | Every P-number issued at a property, and its state | Never issued twice at a property, and never given to a second person. Residential units only |
 | `contribution` | A proposed object and the decision | A rejection needs a reason |
 
@@ -79,7 +81,7 @@ Every row disappears with the account.
 
 ## OpenStreetMap database
 
-`osm.extract` records each import and its counts. Roads, places, buildings and addresses belong to an extract, and one extract per area is current. An import is one transaction, so a failed one leaves the previous data in use. It removes the older extract of the area when it succeeds.
+`osm.extract` records each import and its counts. Roads, places, buildings, addresses, and the walls, fences and hedges that milestone 4 added belong to an extract, and one extract per area is current. An import is one transaction, so a failed one leaves the previous data in use. It removes the older extract of the area when it succeeds.
 
 ## Choices to know about
 
@@ -93,6 +95,7 @@ Every row disappears with the account.
 - **Who decided a contribution** is not stored yet. It comes with administrator accounts (M10).
 - **Creating a development database** has no command yet; only the tests create databases.
 - **Audit retention** is not built yet. It comes with the admin dashboard (M10).
-- **Merging properties** that already have activated units needs rules for units and P-numbers. They are decided in M4.
+- **Merging properties** that have units which are not retired: the merged property keeps its units, P-numbers and number, and points to the one that is kept (ADR 0013).
+- **Who acts** in an audit event of a merge, split, correction or withdrawal is what the calling service says. The database cannot check it before administrator accounts exist (M10).
 - **Administrator accounts** and **sessions** are added in M10 and M5.
 - **Kysely** (ADR 0009) is not used yet, because this milestone has only a few fixed queries. It arrives with the first real query code.
