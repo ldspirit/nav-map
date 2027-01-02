@@ -33,6 +33,7 @@ LEFT = "left"
 RIGHT = "right"
 _PARITY = {LEFT: 1, RIGHT: 0}
 _SUFFIXES = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+CENTRE_M = 0.5  # a place this near to the centre line is on neither side
 
 Point = tuple[float, float]
 
@@ -79,26 +80,29 @@ def locate(property_id: str, point: Point, centre_line: Sequence[Point]) -> Loca
     """
     if len(centre_line) < 2:
         raise NumberingError("a centre line needs at least two vertices")
-    best: tuple[float, float, float] | None = None  # (offset, chainage, cross)
+    best: tuple[float, float, int, float] | None = None  # offset, chainage, segment, place on it from 0 to 1
     travelled = 0.0
     px, py = point
-    for (ax, ay), (bx, by) in zip(centre_line, centre_line[1:]):
+    segments = [(a, b, math.dist(a, b)) for a, b in zip(centre_line, centre_line[1:]) if math.dist(a, b) > 0]
+    for i, ((ax, ay), (bx, by), length) in enumerate(segments):
         dx, dy = bx - ax, by - ay
-        seg_len = math.hypot(dx, dy)
-        if seg_len == 0:
-            continue
-        t = ((px - ax) * dx + (py - ay) * dy) / (seg_len * seg_len)
-        t = min(1.0, max(0.0, t))
-        qx, qy = ax + t * dx, ay + t * dy
-        offset = math.hypot(px - qx, py - qy)
-        cross = dx * (py - ay) - dy * (px - ax)
+        t = min(1.0, max(0.0, ((px - ax) * dx + (py - ay) * dy) / (length * length)))
+        offset = math.hypot(px - ax - t * dx, py - ay - t * dy)
         if best is None or offset < best[0]:
-            best = (offset, travelled + t * seg_len, cross)
-        travelled += seg_len
+            best = (offset, travelled + t * length, i, t)
+        travelled += length
     if best is None:
         raise NumberingError("centre line has no length")
-    offset, chainage, cross = best
-    if cross == 0:
+    offset, chainage, i, t = best
+    # At the outside of a corner both stretches say which side it is. One alone would be wrong
+    # when the line turns back sharply.
+    first = i - 1 if t == 0.0 and i > 0 else i
+    last = i + 1 if t == 1.0 and i + 1 < len(segments) else i
+    dx, dy = (sum((segments[k][1][axis] - segments[k][0][axis]) / segments[k][2] for k in {first, last})
+              for axis in (0, 1))
+    corner = segments[i][1] if t == 1.0 else segments[i][0]
+    cross = dx * (py - corner[1]) - dy * (px - corner[0])
+    if cross == 0 or offset < CENTRE_M:
         raise NumberingError(f"{property_id}: point lies on the centre line; side undefined")
     return Located(property_id, chainage, LEFT if cross > 0 else RIGHT, offset)
 
@@ -179,8 +183,9 @@ def assign_later(existing: Sequence[Assignment], new: Iterable[Located]
     """Number several later properties of one street, in an order that keeps numbers free.
 
     Properties before the first number of their side are taken from the far end towards the
-    start of the street, so that each one can still get a number of its own. Returns the new
-    assignments, and the properties that are left to an administrator with the reason.
+    start of the street. So a nearer one does not use up the numbers that are left for the
+    ones before it, as long as there are enough. Returns the new assignments, and the
+    properties that are left to an administrator with the reason.
     """
     first = {side: min((a.chainage_m for a in existing if a.side == side), default=None)
              for side in _PARITY}

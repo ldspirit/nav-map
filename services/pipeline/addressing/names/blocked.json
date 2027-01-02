@@ -16,7 +16,11 @@
     ],
     "stems": [
       "satan", "lucifer", "diabol", "demonia", "funebr", "funerai", "meurtr", "assassin", "massacr",
-      "genocid", "tortur", "maledict", "sorcell", "esclav", "terroris", "suicid", "empoison", "depress"
+      "genocid", "tortur", "maledict", "sorcell", "esclav", "terroris", "suicid", "empoison", "depress",
+      "violen", "violeu", "cruel", "cruaut", "sanglant", "macabr", "mortel", "mortuair", "haineu", "peureu",
+      "horri", "terrifi", "terribl", "crimin", "guerr", "mechan", "mauvais", "maudi", "malheur", "malfais",
+      "malsain", "doulour", "souffr", "desesper", "effroi", "effroya", "epouvant", "affreu", "hideu", "pourri",
+      "putrid", "monstr", "venimeu", "honteu", "danger", "miserab", "sordid", "ensanglant"
     ]
   },
   "en": {
@@ -32,7 +36,9 @@
     ],
     "stems": [
       "satan", "lucifer", "diabol", "demoni", "funera", "murder", "assassin", "massacr", "genocid",
-      "tortur", "witchcraft", "slave", "terroris", "suicid", "depress", "cemeter"
+      "tortur", "witchcraft", "slave", "terroris", "suicid", "depress", "cemeter", "violen", "cruel", "deadl",
+      "deathl", "bloodi", "bloodth", "bloodsh", "macabr", "hatef", "fearf", "fearso", "horri", "terrif", "terribl",
+      "painfu", "poison", "wicked", "gruesom", "ghastl", "monstr", "sorrowf", "miserab", "danger", "dreadf", "shamef"
     ]
   }
 }

@@ -16,18 +16,13 @@ from functools import cache
 from pathlib import Path
 from typing import Iterable, Iterator
 
-from .streets import plain
+from .streets import LINKS, TYPE_WORDS, plain
 
 HERE = Path(__file__).parent / "names"
 LONGEST = 50  # characters, type included (requirements, Character limits)
 UNIQUE_WITHIN_M = 5000.0
 #: English names of the six types, as the database stores them.
 TYPES = ("street", "road", "avenue", "close", "lane", "crescent")
-#: Words that say what kind of road it is, in names that come from elsewhere.
-_TYPE_WORDS = {"rue", "route", "avenue", "av", "boulevard", "bd", "blvd", "impasse", "ruelle", "boucle",
-               "allee", "chemin", "voie", "passage", "place", "street", "st", "road", "rd", "close",
-               "lane", "crescent", "drive", "way"}
-_LINKS = {"de", "du", "des", "d", "la", "le", "les", "l", "of", "the"}
 
 
 class NamingError(Exception):
@@ -83,9 +78,9 @@ def key(name: str) -> str:
     "Avenue de la Liberté" and "Rue de la Liberte" have the same key.
     """
     tokens = re.findall(r"[a-z0-9]+", plain(name))
-    while tokens and (tokens[0] in _TYPE_WORDS or tokens[0] in _LINKS):
+    while tokens and (tokens[0] in TYPE_WORDS or tokens[0] in LINKS):
         tokens.pop(0)
-    while tokens and tokens[-1] in _TYPE_WORDS:
+    while tokens and tokens[-1] in TYPE_WORDS:
         tokens.pop()
     return " ".join(tokens)
 

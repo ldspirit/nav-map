@@ -15,6 +15,11 @@ alter table place.address_number drop constraint address_number_distance_m_check
 -- differently later, these places show how the stored distances lie on the new line. They
 -- stay as they are when the property is corrected, merged or split.
 alter table place.address_number add column measured_at geometry(Point, 4326);
+create index address_number_measured_at on place.address_number using gist (measured_at);
+
+-- A name of OpenStreetMap is not copied. Its checksum shows that it has changed.
+alter table place.street add column osm_name_hash text check (osm_name_hash ~ '^[0-9a-f]{64}$'),
+  add constraint street_osm_name_hash check (osm_name_hash is null or name_source = 'openstreetmap');
 
 create or replace function place.keep_number_identity() returns trigger
 language plpgsql as $$
@@ -32,18 +37,20 @@ end
 $$;
 
 -- Work that the automatic rules leave to an administrator (ADR 0013). There is one task for
--- each kind and subject. A street whose road changes again gets its task opened again.
+-- each kind and subject. "current" says whether the last run still found the situation: when it
+-- comes back after that, or a road changes once more, a closed task is opened again.
 create table place.review_task (
   id uuid primary key default gen_random_uuid(),
   kind text not null check (kind in ('number_before_first', 'suffixes_used_up', 'numbering_problem',
-    'street_without_road', 'street_road_changed', 'street_named_in_openstreetmap',
-    'street_has_existing_numbers', 'no_name_left')),
+    'street_without_road', 'street_on_hold', 'street_road_changed', 'street_named_in_openstreetmap',
+    'street_renamed_in_openstreetmap', 'street_name_twice', 'street_has_existing_numbers', 'no_name_left')),
   country text not null check (country ~ '^[A-Z]{2}$'),
   subject text not null check (subject ~ '^(property|street|way):[0-9a-f-]+$'),
   street_id uuid references place.street,
   property_id uuid references place.property,
   location geometry(Point, 4326) not null,
   details jsonb not null default '{}',
+  current boolean not null default true,
   status text not null default 'open' check (status in ('open', 'done')),
   decision text,
   created_at timestamptz not null default now(),
@@ -75,6 +82,13 @@ begin
 end
 $$;
 
+-- A numbering run reads all properties of a country and writes their numbers a minute later.
+-- A change by a person waits for the end of it, and the run for the end of the change.
+create function place.lock_numbering(p_property uuid) returns void
+language sql set search_path = pg_catalog, place, pg_temp as $$
+  select pg_advisory_xact_lock(hashtext('addressing:' || country)) from place.property where id = p_property;
+$$;
+
 -- Two candidates turn out to be one compound. The merged one stays as a record. Its units
 -- and P-numbers are not touched, and its house number goes on working while it has a unit
 -- that is not retired. No number is ever moved to another property.
@@ -88,6 +102,7 @@ declare
   v_moved integer;
   v_number record;
 begin
+  perform place.lock_numbering(p_keep);
   perform 1 from place.property where id in (p_keep, p_merge) order by id for update;
   select * into v_keep from place.property where id = p_keep;
   select * into v_merge from place.property where id = p_merge;
@@ -144,6 +159,7 @@ declare
   v_there public.geometry;
   v_entrance public.geometry;
 begin
+  perform place.lock_numbering(p_property);
   perform 1 from place.property where id in (p_property, p_into) order by id for update;
   select * into v_old from place.property where id = p_property;
   if v_old.id is null then
@@ -208,9 +224,16 @@ language plpgsql security definer set search_path = pg_catalog, ops, place, pg_t
 declare
   v_old record;
 begin
+  perform place.lock_numbering(p_property);
   select * into v_old from place.property where id = p_property for update;
   if v_old.id is null then
     raise exception 'property not found' using errcode = 'no_data_found';
+  end if;
+  -- A correction, not a move: a compound is never a kilometre away from where it was found.
+  if exists (select 1 from unnest(array[p_location, p_entrance]) as point
+      where point is not null and (public.st_geometrytype(point) <> 'ST_Point' or public.st_isempty(point)
+        or not public.st_dwithin(point::public.geography, v_old.location::public.geography, 1000))) then
+    raise exception 'not a place within 1 km of this property' using errcode = 'check_violation';
   end if;
   if (p_location is null and p_entrance is null) or (v_old.merged_into is not null and not exists (
       select 1 from place.address_number where property_id = p_property and superseded_at is null)) then
@@ -237,6 +260,7 @@ language plpgsql security definer set search_path = pg_catalog, ops, place, pg_t
 declare
   v_number record;
 begin
+  perform place.lock_numbering(p_property);
   perform 1 from place.property where id = p_property for update;
   select * into v_number from place.address_number
     where property_id = p_property and superseded_at is null for update;
@@ -253,9 +277,9 @@ begin
 end
 $$;
 
--- A merged property is a record of the past: nobody can register there any more. The lock
--- makes a registration wait for a merge that is going on.
-create function place.refuse_unit_at_merged() returns trigger
+-- A merged property is a record of the past: it gets no new unit, number or building. The
+-- lock makes a registration wait for a merge that is going on.
+create function place.refuse_at_merged() returns trigger
 language plpgsql security definer set search_path = pg_catalog, place, pg_temp as $$
 begin
   perform 1 from place.property where id = new.property_id for key share;
@@ -266,7 +290,11 @@ begin
 end
 $$;
 create trigger unit_not_at_merged before insert on place.unit
-  for each row execute function place.refuse_unit_at_merged();
+  for each row execute function place.refuse_at_merged();
+create trigger number_not_at_merged before insert on place.address_number
+  for each row execute function place.refuse_at_merged();
+create trigger footprint_not_at_merged before insert or update of property_id on place.footprint
+  for each row when (new.property_id is not null) execute function place.refuse_at_merged();
 
 insert into ops.audit_visible_field (entity, field) values
   ('property', 'footprints'), ('property', 'moved_m'), ('property', 'entrance'),
@@ -301,7 +329,7 @@ create trigger footprint_property_kept before update on place.footprint
 revoke execute on all functions in schema place from public;
 grant select on place.review_task, place.public_house_number to navmap_platform_app, navmap_platform_state;
 grant insert on place.review_task to navmap_platform_app;
-grant update (status, decision, decided_at, details) on place.review_task to navmap_platform_app;
+grant update (status, decision, decided_at, details, current) on place.review_task to navmap_platform_app;
 grant execute on function
   place.merge_properties(uuid, uuid, text, uuid, text),
   place.split_property(uuid, uuid[], text, uuid, text, uuid),
@@ -311,12 +339,25 @@ grant execute on function
 
 -- migrate:down
 
+-- Going back would lose the places that the numbers were measured from, and without them no
+-- street can be continued. So it is only possible while there is no number: after that, a
+-- backup is the way back.
+do $$
+begin
+  if exists (select 1 from place.address_number) then
+    raise exception 'there are house numbers: restore a backup instead';
+  end if;
+end
+$$;
 drop trigger footprint_property_kept on place.footprint;
 drop function place.keep_footprint_property();
 drop trigger unit_not_at_merged on place.unit;
-drop function place.refuse_unit_at_merged();
-revoke update (property_id) on place.footprint from navmap_platform_app;
-revoke update (osm_way_ids) on place.street from navmap_platform_app;
+drop trigger number_not_at_merged on place.address_number;
+drop trigger footprint_not_at_merged on place.footprint;
+drop function place.refuse_at_merged();
+-- Taking a right away from the whole table takes it from each column too.
+revoke update on place.footprint, place.street from navmap_platform_app;
+revoke insert on place.property, place.address_number from navmap_platform_app;
 grant update on place.property, place.address_number, place.footprint, place.street to navmap_platform_app;
 grant insert on place.property, place.address_number to navmap_platform_app;
 delete from ops.audit_visible_field
@@ -325,6 +366,7 @@ drop function place.withdraw_number(uuid, text, uuid, text);
 drop function place.correct_property(uuid, public.geometry, public.geometry, text, uuid, text);
 drop function place.split_property(uuid, uuid[], text, uuid, text, uuid);
 drop function place.merge_properties(uuid, uuid, text, uuid, text);
+drop function place.lock_numbering(uuid);
 drop function place.has_unit_in_use(uuid);
 drop view place.public_house_number;
 drop table place.review_task;
@@ -340,6 +382,7 @@ begin
 end
 $$;
 alter table place.address_number drop column measured_at;
+alter table place.street drop column osm_name_hash;
 alter table place.address_number
   add constraint address_number_distance_m_check check (distance_m >= 0);
 drop index place.street_ways;

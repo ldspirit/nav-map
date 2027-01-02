@@ -10,15 +10,16 @@ import { Pack } from "../../map-page/src/pack.ts";
 import { previewStyle, SOURCES } from "../public/layers.js";
 import { overlay } from "../public/overlay.js";
 import { placedLabels } from "./placement.ts";
+import { quietly } from "./quiet.ts";
 
 const folder = join(process.env["NAVMAP_TEST_OUT"]!, "preview");
-const read = (name: string) => JSON.parse(readFileSync(join(folder, name), "utf8"));
+const read = quietly((name: string) => JSON.parse(readFileSync(join(folder, name), "utf8")));
 const pack = new Pack(process.env["NAVMAP_TEST_PACK"]!);
 const style = previewStyle({ ...pack.manifest, tiles: "tiles/{z}/{x}/{y}" });
 
-test.for(read("preview.json").districts as { key: string; center: [number, number] }[])(
-  "T11 names and numbers find a place: $key", async ({ key, center }) => {
-    const { streets, numbers } = overlay(read(`own-${key}.json`), read(`osm-${key}.json`));
+test.for((await read("preview.json")).districts as { key: string; center: [number, number] }[])(
+  "T11 names and numbers find a place: $key", quietly(async ({ key, center }) => {
+    const { streets, numbers } = overlay(await read(`own-${key}.json`), await read(`osm-${key}.json`));
     const data = { [SOURCES.streets]: streets, [SOURCES.numbers]: numbers };
     for (const size of [[390, 480], [1280, 560]] as [number, number][]) {
       const shown = async (zoom: number) => {
@@ -31,4 +32,4 @@ test.for(read("preview.json").districts as { key: string; center: [number, numbe
       expect(closer.names).toBeGreaterThanOrEqual(1);
       expect(closer.numbers).toBeGreaterThanOrEqual(10);
     }
-  });
+  }));

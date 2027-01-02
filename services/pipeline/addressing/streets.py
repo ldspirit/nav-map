@@ -31,6 +31,14 @@ OVERLAP_M = 30.0  # a piece that runs beside the street for longer than this is 
 CLOSE_MAX_M = 400.0  # a longer road with a dead end is not called a close
 STEP_M = 15.0  # bends are measured between points this far apart
 
+#: Words that say what kind of street it is, and little words, in French and English.
+TYPE_WORDS = {"rue", "route", "avenue", "av", "boulevard", "bd", "blvd", "impasse", "ruelle", "boucle",
+              "allee", "chemin", "voie", "passage", "place", "street", "st", "road", "rd", "close",
+              "lane", "crescent", "drive", "way"}
+LINKS = {"de", "du", "des", "d", "la", "le", "les", "l", "of", "the"}
+#: Short forms. The commonest kind is also left out: "8.28" is "Rue 8.28".
+SAME_KIND = {"av": "avenue", "bd": "boulevard", "blvd": "boulevard", "rd": "road", "st": "", "street": "", "rue": ""}
+
 NORTH_TO_SOUTH, EAST_TO_WEST = "north_to_south", "east_to_west"
 STREET, ROAD, AVENUE, CLOSE, LANE_TYPE, CRESCENT = "street", "road", "avenue", "close", "lane", "crescent"
 
@@ -94,6 +102,20 @@ def plain(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in letters if not unicodedata.combining(c))))
 
 
+def same_name(name: str) -> str:
+    """What is equal when two names are one name for a reader: "Rue de Grenoble" and "rue
+    Grénoble", "Rue 8.28" and "8.28". An avenue and a street with one name are two streets."""
+    words, kind = plain(name).split(), ""
+    if words and words[0] in TYPE_WORDS:
+        kind = words.pop(0)
+    elif words and words[-1] in TYPE_WORDS:
+        kind = words.pop()
+    while words and words[0] in LINKS:
+        words.pop(0)
+    # Other alphabets leave nothing behind here: then the name itself is compared.
+    return " ".join([SAME_KIND.get(kind, kind), *words]).strip() or plain(name) or name.strip().casefold()
+
+
 def is_street(way: Way) -> bool:
     """Whether properties can have their address on this way."""
     if way.tags.get("junction") in ("roundabout", "circular"):
@@ -141,18 +163,18 @@ def chain_ways(ways: Iterable[Way]) -> list[Chain]:
     partner: dict[tuple[int, int], tuple[int, int]] = {}
     for node in sorted(ends):
         members = ends[node]
-        names = Counter(plain(ways[i].name) for i, _ in members)
+        names = Counter(same_name(ways[i].name) for i, _ in members)
         options = []
         for a in range(len(members)):
             for b in range(a + 1, len(members)):
                 (i, end_i), (j, end_j) = members[a], members[b]
                 one, other = ways[i], ways[j]
-                if i == j or plain(one.name) != plain(other.name):
+                if i == j or same_name(one.name) != same_name(other.name):
                     continue
                 if not one.name and GROUPS[one.kind] != GROUPS[other.kind]:
                     continue
                 turn = _turn(_heading(one.line, end_i), _heading(other.line, end_j))
-                if turn <= MAX_TURN or (one.name and names[plain(one.name)] == 2):
+                if turn <= MAX_TURN or (one.name and names[same_name(one.name)] == 2):
                     options.append((turn, one.id, other.id, members[a], members[b]))
         for *_, a, b in sorted(options):
             if a not in partner and b not in partner:
@@ -217,7 +239,7 @@ def join_named(chains: Sequence[Chain]) -> list[StreetLine]:
     named: dict[str, list[Chain]] = defaultdict(list)
     for chain in chains:
         if chain.name:
-            named[plain(chain.name)].append(chain)
+            named[same_name(chain.name)].append(chain)
     for key in sorted(named):
         group = sorted(named[key], key=lambda c: (-LineString(c.line).length, c.ways[0]))
         shapes = [LineString(c.line) for c in group]

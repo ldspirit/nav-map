@@ -10,9 +10,10 @@ import type { Browser } from "playwright-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { launchBrowser } from "../../map-page/tests/browser.ts";
 import { buildPreviewServer } from "../src/server.ts";
+import { quietly } from "./quiet.ts";
 
 const folder = join(process.env["NAVMAP_TEST_OUT"]!, "preview");
-const about = JSON.parse(readFileSync(join(folder, "preview.json"), "utf8"));
+const about = await quietly(() => JSON.parse(readFileSync(join(folder, "preview.json"), "utf8")))();
 const app = buildPreviewServer(folder, process.env["NAVMAP_TEST_PACK"]!);
 let browser: Browser;
 let site: string;
@@ -39,7 +40,7 @@ const drawn = () => {
   };
 };
 
-test("T11 both districts show names and numbers under the test-data label", async () => {
+test("T11 both districts show names and numbers under the test-data label", quietly(async () => {
   for (const [width, height] of [[390, 844], [1280, 800]] as const) {
     const context = await browser.newContext({ viewport: { width, height }, locale: "fr-FR" });
     const page = await context.newPage();
@@ -99,4 +100,4 @@ test("T11 both districts show names and numbers under the test-data label", asyn
     expect(problems).toEqual([]);
     await context.close();
   }
-});
+}));

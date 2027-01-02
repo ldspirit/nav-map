@@ -11,6 +11,7 @@ import { buildPageServer } from "../../map-page/src/server.ts";
 import { joinLines } from "../public/overlay.js";
 import { buildPreviewServer } from "../src/server.ts";
 import type { Map as FakeMap } from "./fake-maplibre.ts";
+import { quietly } from "./quiet.ts";
 import { MARK, tinyExport } from "./tiny-export.ts";
 
 const pack = tinyPack();
@@ -177,6 +178,18 @@ describe("server", () => {
     }
     await page.close();
   });
+});
+
+test("a failure of the tests on the real export shows no private value", async () => {
+  const secret = "12A Rue du Secret";
+  for (const fail of [() => JSON.parse(`{"name": ${secret}}`), () => { throw new TypeError(secret); },
+    async () => { throw Object.assign(new Error(secret), { name: secret }); }, () => { throw secret; }]) {
+    const error = await quietly(fail)().catch((caught: unknown) => caught) as Error;
+    expect(error).toBeInstanceOf(Error);
+    expect(`${error.name} ${error.message} ${error.stack} ${JSON.stringify(error)} ${error.cause}`).not.toContain("Secret");
+    expect(error.message).toMatch(/Error at /);
+  }
+  await expect(quietly(() => { expect(1).toBe(2); })()).rejects.toThrow("expected 1 to be 2");
 });
 
 const fetchReal = globalThis.fetch;

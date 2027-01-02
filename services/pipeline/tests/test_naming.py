@@ -1,5 +1,7 @@
 """Generated street names: six types, themes, content filter, length and order."""
 
+from dataclasses import replace
+
 import pytest
 
 from addressing.naming import LONGEST, TYPES, NamingError, key, language, next_name, refused, sequence
@@ -56,10 +58,23 @@ def test_the_content_filter_refuses_in_english_and_in_french():
     for name in ("de la Mort", "du Diable", "Rue des Morts", "Satanique", "de l'Enfer", "du Sang", "des Larmes",
                  "de la Guerre", "du Cimetière", "Triste", "du Malheur", "Death Road", "Devil's Lane",
                  "Hell Street", "Murderers Close", "Sad Avenue", "Evil Crescent", "Blood Road", "des Démons",
+                 "Violente", "de la Cruelle", "Sanglante", "Macabre", "Deadly Lane", "des Horribles", "Mortelle",
+                 "du Guerrier", "Mauvaise", "Malheureuse", "Dangereuse", "Terrible", "Cruelty Road", "Fearful Close",
                  "du Désespoir", "du Malin", "de la Sorcellerie", "Killer Street", "de l'Hyène", "des Vautours"):
         assert refused(name), name
     # Words that only look like a refused one are accepted.
     for name in ("du Mortier", "de la Malienne", "du Faucon", "de la Grâce", "de la Foi", "des Anges",
                  "Shell Road", "Hope Street", "Faith Avenue", "du Sanglier", "de la Conférence", "du Paradis",
+                 "de la Violette", "du Poisson", "de la Mécanique", "de Maurice", "du Monument", "de la Terre",
                  "Warsaw Road", "de l'Espérance", "du Ratel", "de la Salengro"):
         assert refused(name) is None, name
+
+
+def test_a_name_that_is_refused_or_too_long_is_never_given():
+    """The committed lists hold no such name, so here is a list that does."""
+    long = "de l'" + "A" * 41  # 46 characters: with "Rue " exactly 50, with "Impasse " 54
+    lang = replace(FR, qualifiers=(), themes={"test": ("de l'Abattoir Sanglant", long, "du Baobab", "de la Mort")})
+    assert next_name(lang, "test", "street", set()) == long and len(lang.display("street", long)) == LONGEST
+    assert next_name(lang, "test", "close", set()) == "du Baobab"
+    with pytest.raises(NamingError):
+        next_name(lang, "test", "close", {"baobab"})

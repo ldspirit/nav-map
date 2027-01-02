@@ -15,13 +15,13 @@
 | --- | --- | --- |
 | 1 | Building outlines of the district are loaded, each with its source, licence and date | `footprints.py` |
 | 2 | Outlines without a property are put into candidate compounds, each with a confidence | `compounds.py` |
-| 3 | Roads of the current OpenStreetMap extract form streets. Stored streets are found again by their way numbers, and the houses that have numbers show how they lie on today's road | `streets.py`, `alignment.py`, `osmdata.py` |
+| 3 | Roads of the current OpenStreetMap extract form streets. The houses that have numbers show where each stored street goes on, and which roads have to wait | `streets.py`, `matching.py`, `osmdata.py` |
 | 4 | Each candidate above the country's threshold goes to its nearest street. The others stay without a number | `job.py` |
-| 5 | Streets that have house numbers in OpenStreetMap are left out and listed | `job.py` |
+| 5 | Streets and buildings that have house numbers in OpenStreetMap are left out and listed. So are streets whose name another street nearby already has, in whatever way it is written | `job.py` |
 | 6 | New streets get a start, direction, type and name, and their properties are numbered. Later properties follow the rules of ADR 0013 | `naming.py`, `numbering.py` |
 | 7 | Every case that the rules leave open becomes a task for an administrator | `place.review_task` |
 
-- The run reads the OpenStreetMap database and writes the platform database. No OpenStreetMap row, line, name or building is copied: a street refers to its roads by way number. What is stored about the road is calculated from it: the point where numbering starts, a point for the label, and the distance of each house.
+- The run reads the OpenStreetMap database and writes the platform database. No OpenStreetMap row, line, name or building is copied: a street refers to its roads by way number. What is stored about the road is calculated from it: the point where numbering starts, a point for the label, the distance of each house, and a checksum of the street's OpenStreetMap name that shows when it changes.
 - It prints counts, never a name or a number.
 - The same input gives the same names, numbers and preview files. A second run changes nothing.
 - Two settings per country decide what is numbered: `compound_confidence` and `street_attach_distance`. They have no default, so a run without them stops.
@@ -50,7 +50,9 @@ A group is a **candidate**. It is not a parcel, and nothing in the product may s
 
 - One property per street, number and letter, for ever, also after a number is withdrawn.
 - No change of a stored number, of the point, side and distance it was measured with, or of a street's name, type, start or direction. A withdrawn number stays withdrawn.
-- No new unit at a property that was merged into another one.
+- No new unit, number or building at a property that was merged into another one.
+- A merge, split, correction or withdrawal and a numbering run wait for each other.
+- A correction moves a property by at most 1 km.
 - A merge, split, correction or withdrawal goes through a function that writes the audit event (ADR 0013).
 - `place.public_house_number` is the only view for anything public. It holds the numbers of properties where somebody's address is active or in its grace period. A reserved number is not in it.
 - One record per object of a dataset, so loading a file twice adds nothing.
@@ -70,6 +72,9 @@ A group is a **candidate**. It is not a parcel, and nothing in the product may s
 - **Compounds:** see the data-quality report. This is the main risk of the whole addressing idea.
 - **Entrances** are not known. A property goes to the nearest street, which may not be the one its door faces.
 - **Streets cut by the edge of a district** start their numbers inside it (ADR 0013).
+- **Compounds at the edge of a district** do not see the buildings outside it, so their confidence can be too high there.
+- **Roads that changed** need an administrator more often than strictly necessary. The tool for that decision comes with milestone 10; until then the houses there wait (ADR 0013).
 - **Rural rules, vacant land and learning from regional patterns** of the requirements are not built. Both test districts are urban.
 - **Lane, avenue and crescent** are read from the road class and shape, because OpenStreetMap rarely has a width here.
+- **The word filter** is a list, so it cannot know every word. Generated names come from a fixed list in the repository.
 - **Names in local languages** need a native speaker for the list and for the filter.

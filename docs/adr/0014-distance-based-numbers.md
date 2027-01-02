@@ -19,7 +19,7 @@ Everything else in ADR 0013 stays: how streets are formed, where they start, nam
 
 | | In sequence, as built | By distance, proposed |
 | --- | --- | --- |
-| A compound was grouped wrongly | Every number after it is affected | Only its own number is affected |
+| A compound was grouped wrongly | Every number after it is affected | Its own number is affected, and sometimes the next one: in the test, 4.4 % of the addresses in Gounghin and 6.6 % in Nioko 2 took the next free number because their own was taken |
 | A house is built between 5 and 7 | 5A, and 5B for the next one | Its own number, without a letter |
 | What a number says | The position in the row | "57" is 57 m from the start, which helps to find it offline |
 | Houses that face each other | Neighbouring numbers, such as 57 and 58 | Close numbers, such as 57 and 60 |
@@ -31,6 +31,6 @@ Everything else in ADR 0013 stays: how streets are formed, where they start, nam
 - It changes the frozen requirements: the example of 57 Hope Street, and the letters for later properties, which would become rare. Only the project owner can approve that.
 - The change is one function and its tests. All numbers so far are test data, so nothing has to be moved.
 - **It must be decided before the first permanent number.** Afterwards it is not possible, because numbers never change.
-- It does not solve the recognition of compounds. It limits the damage of an error to one property.
+- It does not solve the recognition of compounds. It limits the damage of an error to one property, or a few next to each other.
 - A street that grows before its start has the same difficulty in both systems: nothing is lower than 1.
 - The first reason, the damage done by a wrong compound, is measured on 33,938 buildings and stands on its own. The second, the existing door numbers, does not: 27 of the 29 pairs of doors that were compared are on one street. The Commune of Ouagadougou should be asked for its method before the decision.

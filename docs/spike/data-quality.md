@@ -83,13 +83,13 @@ Nothing is known. No source gives entrances, so a property goes to its nearest s
 
 ## B5. House numbers
 
-In the test run 6,255 properties in Gounghin received a number, on 215 streets, and 12,435 in Nioko 2 on 776. On every street the numbers are unique, odd on the left and even on the right, and rise with the distance. **Tested**, also by measuring 836 streets again on OpenStreetMap's own road lines. Left and right are those of the longest line of a street. On a side branch that has the same name they can look mixed: one named street in Gounghin has such a branch, 533 m long with 21 numbers (counted once with a separate script).
+In the test run 6,234 properties in Gounghin received a number, on 211 streets, and 12,393 in Nioko 2 on 776. 43 more wait for an administrator because the middle of their buildings lies on the line of a road, so that they are on no side of it. On every street the numbers are unique, odd on the left and even on the right, and rise with the distance. **Tested**, also by measuring 831 streets again on OpenStreetMap's own road lines. Left and right are those of the longest line of a street. On a side branch that has the same name they can look mixed: one named street in Gounghin has such a branch, 533 m long with 21 numbers (counted once with a separate script).
 
 | Measure | Gounghin | Nioko 2 |
 | --- | --- | --- |
-| Numbers skipped to keep the two sides in step | 18.6 % | 19.6 % |
-| One property in ten arrives later: takes a letter | 582 of 657 | 939 of 1,271 |
-| One property in ten arrives later: needs an administrator | 15 | 98 |
+| Numbers skipped to keep the two sides in step | 18.7 % | 19.7 % |
+| One property in ten arrives later: takes a letter | 583 of 657 | 960 of 1,268 |
+| One property in ten arrives later: needs an administrator | 16 | 103 |
 
 **How much a number depends on getting every compound right.** The same buildings were grouped at 1.0 m and at 0.5 m, and numbered both times. **Tested**
 
@@ -112,9 +112,11 @@ With numbers in sequence, one wrong compound moves every number after it. With d
 
 ## One year of changes
 
-The districts were numbered with the extract of 1 January 2025 and then run again with that of 1 January 2026. None of 18,715 numbers, 978 streets and 19,771 properties changed. One street and two numbers were added. Four tasks for an administrator were opened: three streets lost a part of their road, and one lost all of it. **Tested**
+The districts were numbered with the extract of 1 January 2025 and then run again with that of 1 January 2026. None of 18,653 numbers, 974 streets and 19,771 properties changed. One street and two numbers were added. Six streets need an administrator: five are on hold, completely or for a part that was cut off, and one lost its whole road. One more has another name now. **Tested**
 
-The same was done with one building in ten missing in the first year and all of them in the second. 1,159 properties received a number later. 1,088 of them stand on a street of simple shape and could be measured again on the road as it was in 2025: none is more than 10 m off, on the wrong side or out of order. One property waits for an administrator because its road has changed just there, and 78 because no number is free before the first one. **Tested**
+The same was done with one building in ten missing in the first year and all of them in the second. 1,147 properties received a number later. 1,074 of them stand on a street of simple shape and could be measured again on the road as it was in 2025: none is more than 10 m off, on the wrong side or out of order. 987 stand between two numbered houses of one street, and all of them are on that street. 14 properties wait for an administrator because of a road that has changed, and 75 because no number is free before the first one. **Tested**
+
+With a third extract, of 31 December 2026, and more buildings each time, 19,955 properties had a number on 993 streets at the end. 15 streets were on hold, 3 had no road any more, and 96 properties waited because of them. **Tested** once, with a separate script. The houses of a street whose road had changed were also left out one by one and measured again; ADR 0013 has the result.
 
 ## What this means
 

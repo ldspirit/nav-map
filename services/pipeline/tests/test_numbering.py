@@ -242,3 +242,21 @@ def test_several_later_properties_keep_their_own_numbers_where_possible():
             numbers = [a.number for a in sorted((a for a in everything if a.side == side),
                                                 key=lambda a: (a.chainage_m, a.number))]
             assert all(n % 2 == parity for n in numbers) and numbers == sorted(numbers)
+
+
+def test_the_side_of_a_house_outside_a_sharp_corner():
+    """Its nearest point is the corner itself. Each stretch alone could give either side."""
+    hairpin = [(0, 0), (100, 0), (0, 20)]  # it turns left, so everything beyond the corner is on the right
+    for line, side in ((hairpin, RIGHT), (hairpin[::-1], LEFT)):
+        for point in ((110, 1), (110, 8), (101, 9), (105, -4)):
+            assert locate("x", point, line).side == side, (line, point)
+    assert locate("x", (50, -5), hairpin).side == RIGHT and locate("x", (50, 5), hairpin).side == LEFT
+
+
+def test_a_house_in_the_middle_of_the_road_is_on_no_side():
+    """A side is for ever. A few centimetres, less than any map knows, must not decide it."""
+    for y in (0, 0.01, -0.4):
+        with pytest.raises(NumberingError) as caught:
+            locate("p", (50, y), [(0, 0), (100, 0)])
+        assert caught.value.task == "numbering_problem"
+    assert locate("p", (50, 0.6), [(0, 0), (100, 0)]).side == LEFT

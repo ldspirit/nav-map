@@ -13,7 +13,9 @@ import math
 import os
 import re
 import subprocess
+import unicodedata
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -151,6 +153,32 @@ def test_T5_numbers_are_unique_on_the_right_side_and_rise_with_distance(now):
     assert (found["repeated"], found["wrong_side"], found["falling"]) == (0, 0, 0)
     for name, summary in now.summaries.items():
         assert summary["numbers"] > 5_000, name
+
+
+def check_names(world: World) -> dict[str, int]:
+    """How many pairs of streets with numbers have one name within 5 km, in whatever way it is written."""
+    def read_aloud(name: str) -> str:
+        words = re.findall("[a-z0-9]+", unicodedata.normalize("NFKD", name.casefold()).encode("ascii", "ignore").decode())
+        return " ".join(word for word in words if word not in ("rue", "de", "du", "des", "d", "la", "le", "les", "l"))
+
+    roads = {way: (name, metres(line)) for way, name, line in rows(
+        world.osm, "select way_id, name, st_asbinary(line) from osm.road")}
+    lang, named = language("fr"), defaultdict(dict)
+    for street, source, name, kind, ways in rows(
+            world.platform, "select id, name_source, name, street_type, osm_way_ids from place.street as s"
+            " where exists (select 1 from place.address_number where street_id = s.id)"):
+        ways = [way for way in ways if way in roads]  # a later extract may lack some
+        names = {lang.display(kind, name)} if source == "generated" else {roads[way][0] for way in ways if roads[way][0]}
+        for one in names if ways else ():
+            named[read_aloud(one)][street] = MultiLineString([roads[way][1] for way in ways])
+    twice = sum(a.distance(b) <= 5000 for streets in named.values() for a, b in combinations(streets.values(), 2))
+    return {"names": len(named), "twice": twice}
+
+
+def test_T5_no_address_can_be_read_as_another_one_nearby(now):
+    found = check_names(now)
+    record("names read aloud", found)
+    assert found["names"] > 900 and found["twice"] == 0
 
 
 def test_T5_the_same_measured_again_on_the_roads_themselves(now):
@@ -367,9 +395,9 @@ def holds_one(addresses: set[str], names: set[str], places: set[tuple], data: by
 def test_T6_a_second_run_and_a_later_extract_change_nothing_that_is_stored(work):
     world = World(work, Path(os.environ["NAVMAP_TEST_EARLIER_EXTRACT"]))
     first = world.stored()
-    world.run()
+    opened = sum(sum(summary["tasks"].values()) for summary in world.run().values())
     same = world.stored() == first
-    assert same
+    assert same and opened == 0  # nothing has changed, so nothing waits that did not wait before
     load_extract(world.urls, Path(os.environ["NAVMAP_TEST_EXTRACT"]), world.work)
     later = world.run()
     second = world.stored()
@@ -384,9 +412,10 @@ def test_T6_a_second_run_and_a_later_extract_change_nothing_that_is_stored(work)
     assert added["properties"] == added["buildings"] == 0 and added["numbers"] > 0
     numbers = check_numbers(world)
     assert (numbers["repeated"], numbers["wrong_side"], numbers["falling"]) == (0, 0, 0)
-    world.run()
+    assert check_names(world)["twice"] == 0
+    opened = sum(sum(summary["tasks"].values()) for summary in world.run().values())
     unchanged = world.stored() == second
-    assert unchanged
+    assert unchanged and opened == 0
 
 
 def test_T6_houses_that_come_later_get_the_number_of_their_place(work):
@@ -451,15 +480,41 @@ def test_T6_houses_that_come_later_get_the_number_of_their_place(work):
     for prop, shape in rows(world.platform, "select f.property_id, st_asbinary(f.outline) from place.footprint f"
                                             " join place.address_number n on n.property_id = f.property_id"):
         outlines[prop].append(shapely.from_wkb(bytes(shape)))
-    too_large = sum(shapely.transform(shapely.union_all(shapes), lambda c: np.column_stack(
-        TO_METRES(c[:, 0], c[:, 1]))).convex_hull.area > 1500 for shapes in outlines.values())
+    compounds = {prop: shapely.transform(shapely.union_all(shapes), lambda c: np.column_stack(
+        TO_METRES(c[:, 0], c[:, 1]))) for prop, shapes in outlines.items()}
+    too_large = sum(shape.convex_hull.area > 1500 for shape in compounds.values())
+
+    # A later house between two houses of one street is on that street, or it waits. Its road is
+    # the one nearest to its buildings, in the extract of the time when the street was numbered.
+    today = {way: metres(line) for way, line in rows(world.osm, "select way_id, st_asbinary(line) from osm.road"
+                                                                " where class = any(%s)", list(GROUPS))}
+    of_way = {way: street for street, ways in was.items() for way in ways}
+    trees = [(list(roads), STRtree(list(roads.values()))) for roads in (before, today)]
+    between = elsewhere = 0
+    for prop, street, number_id in rows(world.platform, "select property_id, street_id, id from place.address_number"):
+        if number_id in first["numbers"]:
+            continue
+        (then, _), (at_present, _) = (min((roads[way].distance(compounds[prop]), way) for way in (
+            ids[int(i)] for i in tree.query_nearest(compounds[prop])))[::-1] for roads, (ids, tree) in zip((before, today), trees))
+        if then not in of_way or at_present not in before:  # a street without numbers, or a road that was not there
+            continue
+        line = linemerge(MultiLineString([before[way] for way in was[of_way[then]]]))
+        if line.geom_type != "LineString" or line.is_ring:
+            continue
+        here = line.project(compounds[prop].centroid)
+        places = [line.project(house[-1]) for house in streets[of_way[then]] if house[0]]
+        if min(places, default=here) < here - 1 and max(places, default=here) > here + 1:
+            between += 1
+            elsewhere += street != of_way[then]
     record("one building in ten later", {
         "runs": summaries, "changed": changed, "later_numbers": later, "compared_with_the_old_road": on_simple_roads,
         "far_off": far_off, "wrong_side": wrong_side, "out_of_order": out_of_order, "numbered_and_too_large": too_large,
+        "between_two_houses": between, "of_them_on_another_street": elsewhere,
         "different_the_second_time": different, "numbers": numbers})
     assert set(changed.values()) == {0} and different == 0
     assert (numbers["repeated"], numbers["wrong_side"], numbers["falling"]) == (0, 0, 0)
     assert later > 1000 and on_simple_roads > 800 and too_large == 0
     assert (far_off, wrong_side, out_of_order) == (0, 0, 0)
+    assert between > 800 and elsewhere == 0
     waiting = sum(summary["on_changed_road"] for summary in summaries.values())
     assert waiting < later / 50

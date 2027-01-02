@@ -4,7 +4,7 @@ from collections import Counter
 
 from addressing.streets import (
     AVENUE, CLOSE, CRESCENT, EAST_TO_WEST, LANE_TYPE, NORTH_TO_SOUTH, ROAD, STREET, Way, bends,
-    chain_ways, is_curved, is_street, join_named, orient, plain, street_type,
+    chain_ways, is_curved, is_street, join_named, orient, plain, same_name, street_type,
 )
 
 
@@ -148,3 +148,21 @@ def test_a_crescent_is_a_curve_not_a_corner():
 def test_names_are_compared_without_accents_or_capitals():
     assert plain("Avenue de la Liberté") == plain("avenue de la liberte") == "avenue de la liberte"
     assert plain("Rue 9.78") == "rue 9 78"
+
+
+def test_two_spellings_of_one_name_are_one_name():
+    for one, other in (("Rue Grénoble", "Rue de Grenoble"), ("8.28", "rue 8.28"), ("Av. de la Liberté", "Avenue Liberté"),
+                       ("Hope Street", "hope st"), ("Rue de l'Église", "RUE EGLISE"), ("شارع النصر", " شارع النصر")):
+        assert same_name(one) == same_name(other) != "", one
+    for one, other in (("Avenue de la Liberté", "Rue de la Liberté"), ("Rue 8.28", "Rue 8.29"), ("Rue", "Avenue"),
+                       ("Place du Marché", "Rue du Marché"), ("شارع النصر", "شارع الحرية")):
+        assert same_name(one) != same_name(other), one
+
+
+def test_a_street_written_in_two_ways_is_one_street():
+    """Both are on the map of Gounghin, and each would have had a number 1."""
+    for one, other in (("Rue Grénoble", "Rue de Grenoble"), ("8.28", "rue 8.28")):
+        joined, = streets_of([way(1, [(0, 0), (200, 0)], name=one), way(2, [(200, 0), (200, -150)], name=other)])
+        assert sorted(joined.all_ways) == [1, 2] and joined.name == one and joined.end_nodes  # one road, round a corner
+        apart, = streets_of([way(1, [(0, 0), (200, 0)], name=one), way(2, [(260, 0), (360, 0)], name=other)])
+        assert sorted(apart.all_ways) == [1, 2]
